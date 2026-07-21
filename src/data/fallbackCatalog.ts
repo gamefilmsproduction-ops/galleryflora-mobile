@@ -1,0 +1,66 @@
+import type { AppCategory, AppProduct } from '@/src/types/models';
+
+const eurPrice = {
+  amount: 0.88,
+  regularAmount: 0.88,
+  saleAmount: null,
+  currencyCode: 'EUR',
+  currencySymbol: '€',
+  minorUnit: 2,
+  range: null,
+};
+
+export const fallbackCategories: AppCategory[] = [
+  { id: 93, name: 'Main', slug: 'main', description: '', parentId: null, productCount: 645, image: null },
+  { id: 126, name: 'Ecuador Roses', slug: 'ecuador-roses', description: '', parentId: 93, productCount: 621, image: null },
+  { id: 117, name: 'Lisianthus (Eustoma)', slug: 'lisianthus-eustoma', description: '', parentId: 93, productCount: 4, image: null },
+];
+
+export const fallbackProducts: AppProduct[] = [
+  {
+    id: 4415,
+    name: 'Alissa Terracota',
+    slug: 'alissa-terracota',
+    description: 'Premium Japanese eustoma with large double flowers.',
+    shortDescription: '',
+    type: 'simple',
+    images: [],
+    categoryIds: [93, 117],
+    categoryNames: ['Main', 'Lisianthus (Eustoma)'],
+    price: eurPrice,
+    rating: 0,
+    reviewCount: 0,
+    isInStock: true,
+    isPurchasable: true,
+    isVariable: false,
+    variationIds: [],
+    variationAttributes: [],
+    country: 'Ecuador',
+    stemLength: '60cm',
+    pack: '10 pcs',
+    minimumOrder: '100',
+  },
+  {
+    id: 4410,
+    name: 'Alissa Lavender',
+    slug: 'alissa-lavender',
+    description: 'Large double eustoma with firm petals and sturdy stems.',
+    shortDescription: '',
+    type: 'simple',
+    images: [],
+    categoryIds: [93, 117],
+    categoryNames: ['Main', 'Lisianthus (Eustoma)'],
+    price: eurPrice,
+    rating: 0,
+    reviewCount: 0,
+    isInStock: true,
+    isPurchasable: true,
+    isVariable: false,
+    variationIds: [],
+    variationAttributes: [],
+    country: 'Ecuador',
+    stemLength: '60cm',
+    pack: '10 pcs',
+    minimumOrder: '100',
+  },
+];
