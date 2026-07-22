@@ -35,8 +35,18 @@ type RawDokanProduct = {
   id: number;
   images?: unknown;
   name: string;
+  post_author?: unknown;
   slug?: unknown;
   status?: unknown;
+  store?: unknown;
+};
+
+type RawDokanProductStore = {
+  address?: unknown;
+  avatar?: unknown;
+  id?: unknown;
+  name?: unknown;
+  url?: unknown;
 };
 
 type RawDokanProductImage = {
@@ -86,6 +96,21 @@ export type SupplierQuery = {
   status?: 'all' | 'approved';
 };
 
+export type ProductSupplierSnapshot = {
+  status: 'loading' | 'resolved' | 'unavailable';
+  supplier: AppSupplier | null;
+};
+
+const supplierCache = new Map<number, AppSupplier>();
+const supplierIdByProductId = new Map<number, number>();
+const unavailableProductIds = new Set<number>();
+const requestedProductIds = new Set<number>();
+const supplierProductPageState = new Map<number, { nextPage: number; totalPages: number }>();
+const supplierListeners = new Set<() => void>();
+const SUPPLIER_PRODUCT_DIRECTORY_PAGE_SIZE = 24;
+let supplierDirectoryPromise: Promise<AppSupplier[]> | null = null;
+let supplierScanPromise: Promise<void> | null = null;
+
 const countryNames: Record<string, string> = {
   BD: 'Bangladesh',
   EC: 'Ecuador',
@@ -124,6 +149,60 @@ function normalizeImageUrl(value: unknown, allowDefaultBanner = true): string | 
   if (!url) return null;
   if (!allowDefaultBanner && url.includes('/plugins/dokan-lite/assets/images/default-store-banner.png')) return null;
   return /^https?:\/\//i.test(url) ? url : null;
+}
+
+function emitSupplierDirectoryChange() {
+  supplierListeners.forEach((listener) => listener());
+}
+
+function rememberSupplier(supplier: AppSupplier) {
+  supplierCache.set(supplier.id, supplier);
+  emitSupplierDirectoryChange();
+  return supplier;
+}
+
+function mapEmbeddedProductStore(value: unknown): AppSupplier | null {
+  if (!isRecord(value)) return null;
+  const store = value as RawDokanProductStore;
+  const id = readNumber(store.id);
+  const name = readText(store.name);
+  if (!id || !Number.isInteger(id) || !name) return null;
+  const address = isRecord(store.address) ? store.address as RawDokanAddress : null;
+  const countryCode = readText(address?.country)?.toUpperCase() ?? null;
+  const countryName = countryCode ? countryNames[countryCode] ?? countryCode : null;
+
+  return {
+    avatarUrl: normalizeImageUrl(store.avatar),
+    bannerUrl: null,
+    city: null,
+    countryCode,
+    countryName,
+    featured: false,
+    id,
+    location: countryName,
+    name,
+    rating: null,
+    registeredAt: null,
+    reviewCount: 0,
+    shopUrl: normalizeImageUrl(store.url),
+    trusted: false,
+  };
+}
+
+function rememberProductSupplier(product: RawDokanProduct) {
+  const embeddedSupplier = mapEmbeddedProductStore(product.store);
+  const authorId = readNumber(product.post_author);
+  const authorSupplierId = authorId && Number.isInteger(authorId) ? authorId : null;
+  const embeddedSupplierId = embeddedSupplier?.id ?? null;
+
+  if (authorSupplierId && embeddedSupplierId && authorSupplierId !== embeddedSupplierId) return;
+  const supplierId = embeddedSupplierId ?? authorSupplierId;
+  if (!supplierId) return;
+
+  if (embeddedSupplier && !supplierCache.has(embeddedSupplier.id)) supplierCache.set(embeddedSupplier.id, embeddedSupplier);
+  supplierIdByProductId.set(product.id, supplierId);
+  unavailableProductIds.delete(product.id);
+  emitSupplierDirectoryChange();
 }
 
 export function mapDokanStore(store: RawDokanStore): AppSupplier {
@@ -238,15 +317,18 @@ export async function getSuppliers(query: SupplierQuery = {}, signal?: AbortSign
   if (!Array.isArray(response.data) || !response.data.every(isRawDokanStore)) {
     throw new Error('GalleryFlora suppliers response has an unexpected shape.');
   }
-  return { items: response.data.map(mapDokanStore), total: response.total, totalPages: response.totalPages };
+  const items = response.data.map(mapDokanStore).map(rememberSupplier);
+  return { items, total: response.total, totalPages: response.totalPages };
 }
 
 export async function getSupplier(id: number, signal?: AbortSignal): Promise<AppSupplier> {
+  const cachedSupplier = supplierCache.get(id);
+  if (cachedSupplier) return cachedSupplier;
   const response = await requestDokan('store', { signal, storeId: id });
   if (!isRawDokanStore(response.data)) {
     throw new Error('GalleryFlora supplier response has an unexpected shape.');
   }
-  return mapDokanStore(response.data);
+  return rememberSupplier(mapDokanStore(response.data));
 }
 
 export async function getSupplierProducts(id: number, page = 1, perPage = 12, signal?: AbortSignal): Promise<SupplierPage<AppSupplierProduct>> {
@@ -258,12 +340,91 @@ export async function getSupplierProducts(id: number, page = 1, perPage = 12, si
   if (!Array.isArray(response.data) || !response.data.every(isRawDokanProduct)) {
     throw new Error('GalleryFlora supplier products response has an unexpected shape.');
   }
+  response.data.forEach(rememberProductSupplier);
   const publishedProducts = response.data.filter((product) => product.status === undefined || product.status === 'publish');
   return {
     items: publishedProducts.map(mapDokanProduct),
     total: response.total,
     totalPages: response.totalPages,
   };
+}
+
+async function ensureSupplierDirectory(): Promise<AppSupplier[]> {
+  if (!supplierDirectoryPromise) {
+    supplierDirectoryPromise = getSuppliers({ perPage: 100, status: 'approved' })
+      .then((page) => {
+        page.items.forEach((supplier) => {
+          if (!supplierProductPageState.has(supplier.id)) {
+            supplierProductPageState.set(supplier.id, { nextPage: 1, totalPages: 1 });
+          }
+        });
+        return page.items;
+      })
+      .catch((error) => {
+        supplierDirectoryPromise = null;
+        throw error;
+      });
+  }
+  return supplierDirectoryPromise;
+}
+
+async function scanRequestedProductSuppliers() {
+  if (supplierScanPromise) return supplierScanPromise;
+
+  supplierScanPromise = (async () => {
+    const suppliers = await ensureSupplierDirectory();
+
+    while ([...requestedProductIds].some((productId) => !supplierIdByProductId.has(productId))) {
+      const pagesToLoad = suppliers
+        .map((supplier) => ({ supplier, state: supplierProductPageState.get(supplier.id)! }))
+        .filter(({ state }) => state.nextPage <= state.totalPages);
+
+      if (!pagesToLoad.length) {
+        requestedProductIds.forEach((productId) => {
+          if (!supplierIdByProductId.has(productId)) unavailableProductIds.add(productId);
+        });
+        emitSupplierDirectoryChange();
+        break;
+      }
+
+      await Promise.all(pagesToLoad.map(async ({ supplier, state }) => {
+        const pageNumber = state.nextPage;
+        const page = await getSupplierProducts(supplier.id, pageNumber, SUPPLIER_PRODUCT_DIRECTORY_PAGE_SIZE);
+        supplierProductPageState.set(supplier.id, {
+          nextPage: pageNumber + 1,
+          totalPages: Math.max(page.totalPages, 1),
+        });
+      }));
+    }
+  })().finally(() => {
+    supplierScanPromise = null;
+  });
+
+  return supplierScanPromise;
+}
+
+export function getProductSupplierSnapshot(productId: number): ProductSupplierSnapshot {
+  const supplierId = supplierIdByProductId.get(productId);
+  const supplier = supplierId ? supplierCache.get(supplierId) ?? null : null;
+  if (supplier) return { status: 'resolved', supplier };
+  if (unavailableProductIds.has(productId)) return { status: 'unavailable', supplier: null };
+  return { status: 'loading', supplier: null };
+}
+
+export function subscribeProductSuppliers(listener: () => void) {
+  supplierListeners.add(listener);
+  return () => {
+    supplierListeners.delete(listener);
+  };
+}
+
+export function requestProductSupplier(productId: number) {
+  if (supplierIdByProductId.has(productId) || unavailableProductIds.has(productId)) return;
+  requestedProductIds.add(productId);
+  void scanRequestedProductSuppliers().catch(() => {
+    requestedProductIds.forEach((requestedId) => unavailableProductIds.add(requestedId));
+    emitSupplierDirectoryChange();
+  });
 }
 
 export async function getHydratedSupplierProducts(

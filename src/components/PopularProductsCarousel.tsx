@@ -37,8 +37,8 @@ export function PopularProductsCarousel({ onViewAll, products, viewportWidth }: 
   const isPhone = viewportWidth < 720;
 
   const cardWidth = useMemo(() => {
-    if (isPhone) return Math.min(280, Math.max(236, viewportWidth - 36));
-    const itemsPerView = viewportWidth >= 1040 ? 4 : 3;
+    if (isPhone) return Math.min(390, Math.max(280, viewportWidth - 12));
+    const itemsPerView = viewportWidth >= 1040 ? 3 : 2;
     return (viewportWidth - ITEM_GAP * (itemsPerView - 1)) / itemsPerView;
   }, [isPhone, viewportWidth]);
   const itemSpan = cardWidth + ITEM_GAP;
@@ -173,7 +173,7 @@ export function PopularProductsCarousel({ onViewAll, products, viewportWidth }: 
             }, 180);
           }}
           ref={listRef}
-          renderItem={({ item }) => <ProductCard product={item} width={cardWidth} />}
+          renderItem={({ index, item }) => <ProductCard entranceIndex={index} product={item} width={cardWidth} />}
           showsHorizontalScrollIndicator={false}
           snapToInterval={itemSpan}
         />

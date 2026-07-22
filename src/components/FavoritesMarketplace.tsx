@@ -13,7 +13,7 @@ import { useFavoriteProducts } from '@/src/hooks/useFavoriteProducts';
 export function FavoritesMarketplace() {
   const { width } = useWindowDimensions();
   const { message, products, retry, status } = useFavoriteProducts();
-  const columns = width < 768 ? 2 : width < 1050 ? 3 : width < 1350 ? 4 : 5;
+  const columns = width < 768 ? 1 : width < 1100 ? 2 : 3;
   const contentWidth = Math.min(width, layout.maxContentWidth) - layout.screenGutter * 2;
   const cardWidth = (contentWidth - spacing.md * (columns - 1)) / columns;
 
@@ -52,7 +52,7 @@ export function FavoritesMarketplace() {
       key={`favorites-${columns}`}
       keyExtractor={(item) => String(item.id)}
       numColumns={columns}
-      renderItem={({ item }) => <ProductCard product={item} width={cardWidth} />}
+      renderItem={({ index, item }) => <ProductCard entranceIndex={index} product={item} width={cardWidth} />}
       showsVerticalScrollIndicator={false}
     />
   );

@@ -42,9 +42,9 @@ export function HomeMarketplace() {
   const { categories, message, products, retry, status } = useHomeData();
   const isWide = width >= breakpoints.tablet;
   const contentWidth = Math.min(width, layout.maxContentWidth) - layout.screenGutter * 2;
-  const productColumns = width >= 1080 ? 4 : 3;
+  const productColumns = width < 768 ? 1 : width < 1100 ? 2 : 3;
   const wideCardWidth = (contentWidth - spacing.md * (productColumns - 1)) / productColumns;
-  const phoneCardWidth = Math.min(220, Math.max(184, width * 0.56));
+  const phoneCardWidth = contentWidth;
   const supplierCardWidth = isWide ? 250 : Math.min(250, Math.max(190, contentWidth / 1.58));
   const visibleCategories = resolvePopularCategories(categories);
   const categoryCardWidth = isWide
@@ -72,7 +72,7 @@ export function HomeMarketplace() {
       {status === 'loading' ? (
         <View style={styles.loadingSection}>
           <View style={styles.heroSkeleton} />
-          <ProductGridSkeleton cardWidth={isWide ? wideCardWidth : phoneCardWidth} columns={isWide ? productColumns : 2} />
+          <ProductGridSkeleton cardWidth={isWide ? wideCardWidth : phoneCardWidth} columns={isWide ? productColumns : 1} />
         </View>
       ) : null}
 

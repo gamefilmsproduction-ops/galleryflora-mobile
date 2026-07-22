@@ -27,9 +27,9 @@ export function ProductGridSkeleton({ cardWidth, columns }: ProductGridSkeletonP
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  card: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, overflow: 'hidden' },
-  image: { backgroundColor: colors.border, height: 150 },
-  body: { gap: spacing.md, padding: spacing.md },
+  card: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, flexDirection: 'row', height: 244, overflow: 'hidden' },
+  image: { backgroundColor: colors.border, height: '100%', width: '42%' },
+  body: { flex: 1, gap: spacing.sm, padding: spacing.md },
   lineWide: { backgroundColor: colors.border, borderRadius: radius.pill, height: 13, width: '86%' },
   lineMedium: { backgroundColor: colors.surfaceMuted, borderRadius: radius.pill, height: 11, width: '62%' },
   lineShort: { backgroundColor: colors.primarySoft, borderRadius: radius.pill, height: 17, width: '46%' },

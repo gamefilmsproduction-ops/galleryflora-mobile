@@ -37,7 +37,7 @@ export default function SupplierDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const supplierId = parseSupplierId(id);
   const { width } = useWindowDimensions();
-  const columns = width < 768 ? 2 : width < 1050 ? 3 : width < 1350 ? 4 : 5;
+  const columns = width < 768 ? 1 : width < 1100 ? 2 : 3;
   const contentWidth = Math.min(width, layout.maxContentWidth) - layout.screenGutter * 2;
   const productWidth = (contentWidth - spacing.md * (columns - 1)) / columns;
   const [supplier, setSupplier] = useState<AppSupplier | null>(null);
@@ -226,13 +226,13 @@ export default function SupplierDetailsScreen() {
         )}
         ListFooterComponent={footer}
         ListHeaderComponent={header}
-        columnWrapperStyle={styles.productRow}
+        columnWrapperStyle={columns > 1 ? styles.productRow : undefined}
         contentContainerStyle={styles.listContent}
         data={products}
         key={`supplier-products-${columns}`}
         keyExtractor={(product) => String(product.id)}
         numColumns={columns}
-        renderItem={({ item }) => <ProductCard product={item} width={productWidth} />}
+        renderItem={({ index, item }) => <ProductCard entranceIndex={index} product={item} width={productWidth} />}
         showsVerticalScrollIndicator={false}
       />
     </Screen>
