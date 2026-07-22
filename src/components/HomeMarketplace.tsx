@@ -6,6 +6,7 @@ import { AppHeader } from '@/src/components/AppHeader';
 import { EmptyState } from '@/src/components/EmptyState';
 import { ErrorState } from '@/src/components/ErrorState';
 import { HeroBanner } from '@/src/components/HeroBanner';
+import { MarketplaceBenefits } from '@/src/components/MarketplaceBenefits';
 import { PopularProductsCarousel } from '@/src/components/PopularProductsCarousel';
 import { PopularCategoriesCarousel } from '@/src/components/PopularCategoriesCarousel';
 import { ProductGridSkeleton } from '@/src/components/ProductGridSkeleton';
@@ -92,6 +93,8 @@ export function HomeMarketplace() {
             onBecomeSupplier={() => router.push(routes.suppliers)}
             onFindFlowers={() => router.push(routes.catalog)}
           />
+
+          <MarketplaceBenefits />
 
           <View style={styles.section}>
             <SectionHeader
