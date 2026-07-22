@@ -38,6 +38,8 @@ type PointerCaptureTarget = {
 };
 
 const ITEM_GAP = spacing.md;
+const SCROLL_BOUNDARY_EPSILON = 2;
+const MOUSE_DRAG_THRESHOLD = 7;
 
 export function PopularCategoriesCarousel({ cardWidth, categories, onCategoryPress }: PopularCategoriesCarouselProps) {
   const listRef = useRef<FlatList<AppCategory>>(null);
@@ -45,10 +47,12 @@ export function PopularCategoriesCarousel({ cardWidth, categories, onCategoryPre
   const dragStartOffsetRef = useRef(0);
   const dragStartXRef = useRef(0);
   const dragMovedRef = useRef(false);
+  const hasPointerCaptureRef = useRef(false);
   const isMouseDraggingRef = useRef(false);
   const contentWidthRef = useRef(0);
   const viewportWidthRef = useRef(0);
   const maxOffsetRef = useRef(0);
+  const pendingArrowOffsetRef = useRef<number | null>(null);
   const [canScrollPrevious, setCanScrollPrevious] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(categories.length > 1);
   const itemStride = cardWidth + ITEM_GAP;
@@ -58,15 +62,15 @@ export function PopularCategoriesCarousel({ cardWidth, categories, onCategoryPre
     const nextOffset = Math.max(0, Math.min(offset, nextMaxOffset));
     maxOffsetRef.current = nextMaxOffset;
     offsetRef.current = nextOffset;
-    setCanScrollPrevious(nextOffset > 2);
-    setCanScrollNext(nextOffset < nextMaxOffset - 2);
+    setCanScrollPrevious(nextOffset > SCROLL_BOUNDARY_EPSILON);
+    setCanScrollNext(nextOffset < nextMaxOffset - SCROLL_BOUNDARY_EPSILON);
   }, []);
 
   const scrollToOffsetSafely = useCallback((offset: number, animated: boolean) => {
     const nextOffset = Math.max(0, Math.min(offset, maxOffsetRef.current));
     try {
       listRef.current?.scrollToOffset({ animated, offset: nextOffset });
-      updateScrollState(nextOffset);
+      if (!animated) updateScrollState(nextOffset);
     } catch {
       requestAnimationFrame(() => {
         listRef.current?.scrollToOffset({ animated: false, offset: nextOffset });
@@ -76,34 +80,63 @@ export function PopularCategoriesCarousel({ cardWidth, categories, onCategoryPre
   }, [updateScrollState]);
 
   const scrollByCard = useCallback((direction: -1 | 1) => {
-    const currentIndex = direction > 0
-      ? Math.floor(offsetRef.current / itemStride)
-      : Math.ceil(offsetRef.current / itemStride);
-    const nextIndex = Math.max(0, Math.min(categories.length - 1, currentIndex + direction));
-    const nextOffset = Math.min(nextIndex * itemStride, maxOffsetRef.current);
+    const maxOffset = maxOffsetRef.current;
+    const currentOffset = pendingArrowOffsetRef.current ?? offsetRef.current;
+    const isAtStart = currentOffset <= SCROLL_BOUNDARY_EPSILON;
+    const isAtEnd = currentOffset >= maxOffset - SCROLL_BOUNDARY_EPSILON;
+    if ((direction < 0 && isAtStart) || (direction > 0 && isAtEnd)) return;
 
-    try {
-      listRef.current?.scrollToIndex({ animated: true, index: nextIndex, viewPosition: 0 });
-    } catch {
-      scrollToOffsetSafely(nextOffset, true);
-    }
-  }, [categories.length, itemStride, scrollToOffsetSafely]);
+    const rawTarget = currentOffset + direction * itemStride;
+    const nextOffset = direction < 0 && rawTarget <= SCROLL_BOUNDARY_EPSILON
+      ? 0
+      : direction > 0 && rawTarget >= maxOffset - SCROLL_BOUNDARY_EPSILON
+        ? maxOffset
+        : Math.max(0, Math.min(rawTarget, maxOffset));
+
+    pendingArrowOffsetRef.current = nextOffset;
+    scrollToOffsetSafely(nextOffset, true);
+  }, [itemStride, scrollToOffsetSafely]);
 
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     contentWidthRef.current = event.nativeEvent.contentSize.width;
     viewportWidthRef.current = event.nativeEvent.layoutMeasurement.width;
     updateScrollState(event.nativeEvent.contentOffset.x);
+    if (
+      pendingArrowOffsetRef.current !== null
+      && Math.abs(event.nativeEvent.contentOffset.x - pendingArrowOffsetRef.current) <= SCROLL_BOUNDARY_EPSILON
+    ) {
+      pendingArrowOffsetRef.current = null;
+    }
   }, [updateScrollState]);
+
+  const handleMomentumScrollEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    pendingArrowOffsetRef.current = null;
+    handleScroll(event);
+  }, [handleScroll]);
+
+  const handleScrollBeginDrag = useCallback(() => {
+    pendingArrowOffsetRef.current = null;
+  }, []);
 
   const handleLayout = useCallback((event: LayoutChangeEvent) => {
+    const previousOffset = offsetRef.current;
     viewportWidthRef.current = event.nativeEvent.layout.width;
-    updateScrollState();
-  }, [updateScrollState]);
+    updateScrollState(previousOffset);
+    if (previousOffset > maxOffsetRef.current + SCROLL_BOUNDARY_EPSILON) {
+      pendingArrowOffsetRef.current = null;
+      scrollToOffsetSafely(maxOffsetRef.current, false);
+    }
+  }, [scrollToOffsetSafely, updateScrollState]);
 
   const handleContentSizeChange = useCallback((contentWidth: number) => {
+    const previousOffset = offsetRef.current;
     contentWidthRef.current = contentWidth;
-    updateScrollState();
-  }, [updateScrollState]);
+    updateScrollState(previousOffset);
+    if (previousOffset > maxOffsetRef.current + SCROLL_BOUNDARY_EPSILON) {
+      pendingArrowOffsetRef.current = null;
+      scrollToOffsetSafely(maxOffsetRef.current, false);
+    }
+  }, [scrollToOffsetSafely, updateScrollState]);
 
   const handleWheel = useCallback((event: WebWheelEvent) => {
     const nativeEvent = event.nativeEvent ?? event;
@@ -113,32 +146,40 @@ export function PopularCategoriesCarousel({ cardWidth, categories, onCategoryPre
     if (!delta || maxOffsetRef.current <= 0) return;
 
     event.preventDefault?.();
+    pendingArrowOffsetRef.current = null;
     scrollToOffsetSafely(offsetRef.current + delta, false);
   }, [scrollToOffsetSafely]);
 
   const handlePointerDown = useCallback((event: PointerEvent) => {
     if (Platform.OS !== 'web' || event.nativeEvent.pointerType !== 'mouse' || event.nativeEvent.button !== 0) return;
     isMouseDraggingRef.current = true;
+    pendingArrowOffsetRef.current = null;
     dragMovedRef.current = false;
+    hasPointerCaptureRef.current = false;
     dragStartXRef.current = event.nativeEvent.pageX;
     dragStartOffsetRef.current = offsetRef.current;
-    (event.currentTarget as unknown as PointerCaptureTarget).setPointerCapture?.(event.nativeEvent.pointerId);
   }, []);
 
   const handlePointerMove = useCallback((event: PointerEvent) => {
     if (!isMouseDraggingRef.current) return;
     const deltaX = event.nativeEvent.pageX - dragStartXRef.current;
-    if (Math.abs(deltaX) > 4) {
+    if (!dragMovedRef.current && Math.abs(deltaX) >= MOUSE_DRAG_THRESHOLD) {
       dragMovedRef.current = true;
-      event.preventDefault();
+      (event.currentTarget as unknown as PointerCaptureTarget).setPointerCapture?.(event.nativeEvent.pointerId);
+      hasPointerCaptureRef.current = true;
     }
+    if (!dragMovedRef.current) return;
+    event.preventDefault();
     scrollToOffsetSafely(dragStartOffsetRef.current - deltaX, false);
   }, [scrollToOffsetSafely]);
 
   const finishPointerDrag = useCallback((event: PointerEvent) => {
     if (!isMouseDraggingRef.current) return;
     isMouseDraggingRef.current = false;
-    (event.currentTarget as unknown as PointerCaptureTarget).releasePointerCapture?.(event.nativeEvent.pointerId);
+    if (hasPointerCaptureRef.current) {
+      (event.currentTarget as unknown as PointerCaptureTarget).releasePointerCapture?.(event.nativeEvent.pointerId);
+      hasPointerCaptureRef.current = false;
+    }
     if (!dragMovedRef.current) return;
     event.preventDefault();
     const snappedOffset = Math.round(offsetRef.current / itemStride) * itemStride;
@@ -201,10 +242,9 @@ export function PopularCategoriesCarousel({ cardWidth, categories, onCategoryPre
           ItemSeparatorComponent={() => <View style={styles.separator} />}
           keyExtractor={(item) => String(item.id)}
           onContentSizeChange={handleContentSizeChange}
+          onMomentumScrollEnd={handleMomentumScrollEnd}
           onScroll={handleScroll}
-          onScrollToIndexFailed={({ index }) => {
-            scrollToOffsetSafely(index * itemStride, false);
-          }}
+          onScrollBeginDrag={handleScrollBeginDrag}
           ref={listRef}
           renderItem={({ item }) => (
             <CategoryCard category={item} onPress={() => onCategoryPress(item)} width={cardWidth} />
