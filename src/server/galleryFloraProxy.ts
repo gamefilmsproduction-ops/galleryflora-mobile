@@ -8,6 +8,7 @@ const allowedQueryParameters = new Set([
   'orderby',
   'order',
   'include',
+  'hide_empty',
   'parent',
   'type',
 ]);

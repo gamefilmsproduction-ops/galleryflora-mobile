@@ -21,6 +21,7 @@ import { ErrorState } from '@/src/components/ErrorState';
 import { ProductCard } from '@/src/components/ProductCard';
 import { ProductGridSkeleton } from '@/src/components/ProductGridSkeleton';
 import { SearchBar } from '@/src/components/SearchBar';
+import { getDemoCategoryFallback } from '@/src/constants/demoCategoryFallback';
 import { colors, layout, radius, spacing, typography } from '@/src/constants/theme';
 import { useCatalogProducts, type CatalogSort } from '@/src/hooks/useCatalogProducts';
 import { useDebouncedValue } from '@/src/hooks/useDebouncedValue';
@@ -32,11 +33,24 @@ function parseCategory(value: string | string[] | undefined): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function parseTextParam(value: string | string[] | undefined): string | null {
+  const rawValue = Array.isArray(value) ? value[0] : value;
+  const normalizedValue = rawValue?.trim();
+  return normalizedValue || null;
+}
+
 export function CatalogMarketplace() {
-  const params = useLocalSearchParams<{ category?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    category?: string | string[];
+    categoryName?: string | string[];
+    categorySlug?: string | string[];
+  }>();
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const selectedCategory = parseCategory(params.category);
+  const requestedCategory = parseCategory(params.category);
+  const categoryFallback = getDemoCategoryFallback(requestedCategory);
+  const fallbackCategoryName = parseTextParam(params.categoryName) ?? categoryFallback?.name ?? null;
+  const selectedCategory = categoryFallback ? null : requestedCategory;
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<CatalogSort>('newest');
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -69,6 +83,7 @@ export function CatalogMarketplace() {
     minPrice,
   }), [inStockOnly, maxPrice, minPrice, selectedCategory]);
   const activeFilterCount = [inStockOnly, minPrice !== null, maxPrice !== null, selectedCategory !== null].filter(Boolean).length;
+  const selectableCategories = categories.filter((category) => category.productCount > 0 || category.id === selectedCategory);
 
   const visibleProducts = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase();
@@ -83,11 +98,24 @@ export function CatalogMarketplace() {
     });
   }, [inStockOnly, maxPrice, minPrice, products, search]);
 
+  const selectCategory = (categoryId: number | null) => {
+    if (!categoryId) {
+      router.replace('/catalog');
+      return;
+    }
+    const category = categories.find((item) => item.id === categoryId);
+    router.setParams({
+      category: String(categoryId),
+      categoryName: category?.name ?? '',
+      categorySlug: category?.slug ?? '',
+    });
+  };
+
   const applyFilters = (nextFilters: CatalogFilters) => {
     setInStockOnly(nextFilters.inStockOnly);
     setMinPrice(nextFilters.minPrice);
     setMaxPrice(nextFilters.maxPrice);
-    router.setParams({ category: nextFilters.categoryId ? String(nextFilters.categoryId) : '' });
+    if (nextFilters.categoryId !== selectedCategory) selectCategory(nextFilters.categoryId);
   };
 
   const header = (
@@ -106,6 +134,22 @@ export function CatalogMarketplace() {
           </View>
         ) : null}
       </View>
+      {categoryFallback && fallbackCategoryName ? (
+        <View accessibilityRole="summary" style={styles.demoBanner}>
+          <View style={styles.demoBannerCopy}>
+            <Ionicons color={colors.primaryDark} name="information-circle-outline" size={20} />
+            <Text style={styles.demoBannerText}>
+              {fallbackCategoryName} assortment is being prepared. Showing all available products.
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.replace('/catalog')}
+            style={({ pressed }) => [styles.demoBannerAction, pressed && styles.pressed]}>
+            <Text style={styles.demoBannerActionText}>View all products</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <SearchBar
         onChangeText={setSearch}
         placeholder="Search flowers or varieties"
@@ -113,13 +157,13 @@ export function CatalogMarketplace() {
       />
       <View style={styles.chipsWrap}>
         <CategoryChips
-          categories={categories.filter((category) => category.productCount > 0)}
-          onSelect={(id) => router.setParams({ category: id ? String(id) : '' })}
+          categories={selectableCategories}
+          onSelect={selectCategory}
           selectedId={selectedCategory}
         />
       </View>
       <CatalogControls
-        categories={categories.filter((category) => category.productCount > 0)}
+        categories={selectableCategories}
         filterVisible={filterVisible}
         filters={filters}
         onApplyFilters={applyFilters}
@@ -173,7 +217,7 @@ export function CatalogMarketplace() {
             icon="search-outline"
             onAction={() => {
               setSearch('');
-              router.setParams({ category: '' });
+              router.replace('/catalog');
               setInStockOnly(false);
               setMinPrice(null);
               setMaxPrice(null);
@@ -207,6 +251,30 @@ const styles = StyleSheet.create({
   eyebrow: { ...typography.caption, color: colors.primaryDark, fontWeight: '800', letterSpacing: 1.1 },
   title: { ...typography.h1, color: colors.text, marginTop: spacing.xs },
   subtitle: { ...typography.body, color: colors.mutedText, marginBottom: spacing.xl, marginTop: spacing.sm },
+  demoBanner: {
+    alignItems: 'center',
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: spacing.md,
+    justifyContent: 'space-between',
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  demoBannerCopy: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.sm },
+  demoBannerText: { ...typography.caption, color: colors.text, flex: 1 },
+  demoBannerAction: {
+    borderColor: colors.primaryDark,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  demoBannerActionText: { ...typography.label, color: colors.primaryDark, fontSize: 12 },
   resultBadge: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: radius.lg, minWidth: 72, padding: spacing.md },
   resultValue: { ...typography.h2, color: colors.primaryDark },
   resultLabel: { ...typography.caption, color: colors.mutedText },

@@ -8,11 +8,12 @@ type SectionHeaderProps = {
   title: string;
   subtitle?: string;
   actionLabel?: string;
+  actionVariant?: 'link' | 'outline';
   onAction?: () => void;
   accessory?: ReactNode;
 };
 
-export function SectionHeader({ accessory, actionLabel, onAction, subtitle, title }: SectionHeaderProps) {
+export function SectionHeader({ accessory, actionLabel, actionVariant = 'link', onAction, subtitle, title }: SectionHeaderProps) {
   return (
     <View style={styles.container}>
       <View style={styles.copy}>
@@ -25,7 +26,7 @@ export function SectionHeader({ accessory, actionLabel, onAction, subtitle, titl
           <Pressable
             accessibilityRole="button"
             onPress={onAction}
-            style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.action, actionVariant === 'outline' && styles.actionOutline, pressed && styles.pressed]}>
             <Text style={styles.actionText}>{actionLabel}</Text>
             <Ionicons color={colors.primaryDark} name="arrow-forward" size={17} />
           </Pressable>
@@ -55,5 +56,11 @@ const styles = StyleSheet.create({
     minHeight: layout.minTouchTarget,
   },
   actionText: { ...typography.label, color: colors.primaryDark },
+  actionOutline: {
+    borderColor: colors.border,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+  },
   pressed: { opacity: 0.64 },
 });

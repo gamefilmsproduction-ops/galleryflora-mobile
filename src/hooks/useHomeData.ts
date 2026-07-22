@@ -36,7 +36,7 @@ export function useHomeData() {
       try {
         const [products, categories] = await Promise.all([
           getProducts({ perPage: 8, orderBy: 'popularity', order: 'desc' }, controller.signal),
-          getCategories(20, controller.signal),
+          getCategories(100, controller.signal),
         ]);
         if (controller.signal.aborted) return;
         setState({

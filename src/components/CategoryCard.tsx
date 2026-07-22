@@ -8,14 +8,16 @@ import type { AppCategory } from '@/src/types/models';
 type CategoryCardProps = {
   category: AppCategory;
   onPress: () => void;
+  width?: number;
 };
 
-export function CategoryCard({ category, onPress }: CategoryCardProps) {
+export function CategoryCard({ category, onPress, width = 152 }: CategoryCardProps) {
   return (
     <Pressable
+      accessibilityLabel={`${category.name}, view products`}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.card, { width }, pressed && styles.pressed]}>
       <View style={styles.imageWrap}>
         {category.image ? (
           <Image
@@ -34,7 +36,10 @@ export function CategoryCard({ category, onPress }: CategoryCardProps) {
       </View>
       <View style={styles.copy}>
         <Text numberOfLines={2} style={styles.name}>{category.name}</Text>
-        <Ionicons color={colors.primaryDark} name="arrow-forward-circle" size={20} />
+        <View style={styles.viewRow}>
+          <Text style={styles.viewText}>View products</Text>
+          <Ionicons color={colors.primaryDark} name="arrow-forward" size={14} />
+        </View>
       </View>
     </Pressable>
   );
@@ -46,20 +51,20 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
+    height: 184,
     overflow: 'hidden',
-    width: 152,
     ...shadows.card,
   },
   pressed: { opacity: 0.72, transform: [{ scale: 0.98 }] },
-  imageWrap: { backgroundColor: colors.primarySoft, height: 88, width: '100%' },
+  imageWrap: { backgroundColor: colors.primarySoft, height: 96, width: '100%' },
   image: { height: '100%', width: '100%' },
   placeholder: { alignItems: 'center', flex: 1, justifyContent: 'center' },
   copy: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: spacing.sm,
-    minHeight: 62,
+    flex: 1,
+    justifyContent: 'space-between',
     padding: spacing.md,
   },
-  name: { ...typography.label, color: colors.text, flex: 1 },
+  name: { ...typography.label, color: colors.text },
+  viewRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs },
+  viewText: { ...typography.caption, color: colors.primaryDark, fontSize: 11 },
 });

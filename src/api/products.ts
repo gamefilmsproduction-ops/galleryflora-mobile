@@ -8,6 +8,7 @@ export type ProductQuery = {
   page?: number;
   search?: string;
   categoryId?: number;
+  categoryIds?: number[];
   orderBy?: 'date' | 'id' | 'include' | 'menu_order' | 'popularity' | 'price' | 'rating' | 'title';
   order?: 'asc' | 'desc';
   include?: number[];
@@ -21,7 +22,7 @@ export async function getProducts(query: ProductQuery = {}, signal?: AbortSignal
       per_page: query.perPage ?? 20,
       page: query.page ?? 1,
       search: query.search,
-      category: query.categoryId,
+      category: query.categoryIds?.length ? query.categoryIds.join(',') : query.categoryId,
       orderby: query.orderBy,
       order: query.order,
       include: query.include?.join(','),

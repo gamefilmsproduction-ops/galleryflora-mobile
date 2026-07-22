@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getCategories } from '@/src/api/categories';
 import { clearApiCache } from '@/src/api/client';
 import { getProducts, type ProductQuery } from '@/src/api/products';
 import type { AppCategory, AppProduct } from '@/src/types/models';
+import { collectCategorySubtreeIds, deduplicateProductsById } from '@/src/utils/categoryTree';
 
 export type CatalogSort = 'newest' | 'price-asc' | 'price-desc';
 
@@ -31,12 +32,13 @@ export function useCatalogProducts({ categoryId, search, sort }: CatalogQuery) {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [requestKey, setRequestKey] = useState(0);
+  const categoryIdsRef = useRef<number[]>(categoryId ? [categoryId] : []);
 
   const baseQuery = useCallback(
     (requestedPage: number): ProductQuery => ({
       perPage: PAGE_SIZE,
       page: requestedPage,
-      categoryId: categoryId ?? undefined,
+      categoryIds: categoryId ? categoryIdsRef.current : undefined,
       search: search.trim() || undefined,
       ...getSortQuery(sort),
     }),
@@ -50,13 +52,14 @@ export function useCatalogProducts({ categoryId, search, sort }: CatalogQuery) {
       setStatus('loading');
       setMessage(null);
       setPage(1);
+      categoryIdsRef.current = categoryId ? [categoryId] : [];
       try {
-        const [nextProducts, nextCategories] = await Promise.all([
-          getProducts(baseQuery(1), controller.signal),
-          getCategories(100, controller.signal),
-        ]);
+        const nextCategories = await getCategories(100, controller.signal);
+        const subtreeIds = categoryId ? collectCategorySubtreeIds(nextCategories, categoryId) : [];
+        categoryIdsRef.current = categoryId ? (subtreeIds.length ? subtreeIds : [categoryId]) : [];
+        const nextProducts = await getProducts(baseQuery(1), controller.signal);
         if (controller.signal.aborted) return;
-        setProducts(nextProducts);
+        setProducts(deduplicateProductsById(nextProducts));
         setCategories(nextCategories);
         setHasMore(nextProducts.length === PAGE_SIZE);
         setStatus(nextProducts.length ? 'success' : 'empty');
@@ -72,7 +75,7 @@ export function useCatalogProducts({ categoryId, search, sort }: CatalogQuery) {
 
     void load();
     return () => controller.abort();
-  }, [baseQuery, requestKey]);
+  }, [baseQuery, categoryId, requestKey]);
 
   const retry = useCallback(() => {
     clearApiCache();
@@ -92,10 +95,7 @@ export function useCatalogProducts({ categoryId, search, sort }: CatalogQuery) {
     setMessage(null);
     try {
       const nextProducts = await getProducts(baseQuery(nextPage));
-      setProducts((current) => {
-        const knownIds = new Set(current.map((product) => product.id));
-        return [...current, ...nextProducts.filter((product) => !knownIds.has(product.id))];
-      });
+      setProducts((current) => deduplicateProductsById([...current, ...nextProducts]));
       setPage(nextPage);
       setHasMore(nextProducts.length === PAGE_SIZE);
     } catch (error: unknown) {

@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
-import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { AdvantageGrid } from '@/src/components/AdvantageGrid';
 import { AppHeader } from '@/src/components/AppHeader';
-import { CategoryCard } from '@/src/components/CategoryCard';
 import { EmptyState } from '@/src/components/EmptyState';
 import { ErrorState } from '@/src/components/ErrorState';
 import { HeroBanner } from '@/src/components/HeroBanner';
 import { PopularProductsCarousel } from '@/src/components/PopularProductsCarousel';
+import { PopularCategoriesCarousel } from '@/src/components/PopularCategoriesCarousel';
 import { ProductGridSkeleton } from '@/src/components/ProductGridSkeleton';
 import { SearchBar } from '@/src/components/SearchBar';
 import { SectionHeader } from '@/src/components/SectionHeader';
@@ -15,6 +15,25 @@ import { routes } from '@/src/constants/routes';
 import { breakpoints, colors, layout, radius, spacing } from '@/src/constants/theme';
 import { useHomeData } from '@/src/hooks/useHomeData';
 import type { AppCategory } from '@/src/types/models';
+
+const popularCategoryIdentifiers = [
+  { id: 137, name: 'All seasonal', slug: 'all-seasonal-flowers' },
+  { id: 133, name: 'Evergreen flowers', slug: 'evergreen-flowers' },
+  { id: 145, name: 'Greenery', slug: 'greenery' },
+  { id: 93, name: 'Main', slug: 'main' },
+  { id: 177, name: 'Packing', slug: 'packing' },
+  { id: 160, name: 'Plants', slug: 'plants' },
+] as const;
+
+function resolvePopularCategories(categories: AppCategory[]): AppCategory[] {
+  return popularCategoryIdentifiers
+    .map((identifier) => categories.find((category) => (
+      category.id === identifier.id
+      || category.slug.toLocaleLowerCase() === identifier.slug
+      || category.name.trim().toLocaleLowerCase() === identifier.name.toLocaleLowerCase()
+    )))
+    .filter((category): category is AppCategory => !!category);
+}
 
 export function HomeMarketplace() {
   const { width } = useWindowDimensions();
@@ -24,12 +43,22 @@ export function HomeMarketplace() {
   const productColumns = width >= 1080 ? 4 : 3;
   const wideCardWidth = (contentWidth - spacing.md * (productColumns - 1)) / productColumns;
   const phoneCardWidth = Math.min(220, Math.max(184, width * 0.56));
-  const visibleCategories = categories.filter((category) => category.productCount > 0).slice(0, 12);
+  const visibleCategories = resolvePopularCategories(categories);
+  const categoryCardWidth = isWide
+    ? 160
+    : Math.min(160, Math.max(112, (contentWidth - spacing.md * 1.5) / 2.45));
   const heroAsset = products.find((product) => product.images.length)?.images[0];
   const heroImage = heroAsset?.url;
 
   const openCategory = (category: AppCategory) => {
-    router.push({ pathname: routes.catalog, params: { category: String(category.id) } });
+    router.push({
+      pathname: routes.catalog,
+      params: {
+        category: String(category.id),
+        categoryName: category.name,
+        categorySlug: category.slug,
+      },
+    });
   };
 
   return (
@@ -65,18 +94,16 @@ export function HomeMarketplace() {
 
           <View style={styles.section}>
             <SectionHeader
-              actionLabel="View all"
+              actionLabel="All categories"
+              actionVariant="outline"
               onAction={() => router.push(routes.catalog)}
-              subtitle="Browse the current wholesale assortment"
-              title="Shop by category"
+              subtitle="Browse the current GalleryFlora assortment"
+              title="Popular categories"
             />
-            <FlatList
-              contentContainerStyle={styles.horizontalContent}
-              data={visibleCategories}
-              horizontal
-              keyExtractor={(item) => String(item.id)}
-              renderItem={({ item }) => <CategoryCard category={item} onPress={() => openCategory(item)} />}
-              showsHorizontalScrollIndicator={false}
+            <PopularCategoriesCarousel
+              cardWidth={categoryCardWidth}
+              categories={visibleCategories}
+              onCategoryPress={openCategory}
             />
           </View>
 
@@ -106,5 +133,4 @@ const styles = StyleSheet.create({
   heroSkeleton: { backgroundColor: colors.skeleton, borderRadius: radius.xl, height: 320 },
   section: { marginTop: spacing.xxl },
   sectionLast: { marginBottom: spacing.xl, marginTop: spacing.xxl },
-  horizontalContent: { gap: spacing.md, paddingBottom: spacing.md, paddingRight: spacing.lg },
 });
