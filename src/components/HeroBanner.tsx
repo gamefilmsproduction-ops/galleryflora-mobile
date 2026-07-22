@@ -54,6 +54,14 @@ const PULSE_PAUSE_DURATION = 1200;
 const BASE_GLOW_OPACITY = 0.08;
 const PEAK_GLOW_OPACITY = 0.26;
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+const premiumTitleShadow = Platform.select({
+  web: { textShadow: '0 1px 3px rgba(18, 27, 22, 0.42)' },
+  default: {
+    textShadowColor: 'rgba(18, 27, 22, 0.42)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+});
 
 function useReducedMotion() {
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
@@ -377,7 +385,8 @@ const styles = StyleSheet.create({
   copyCompact: { padding: spacing.lg },
   copyWide: { maxWidth: 680, padding: spacing.xxxl },
   title: {
-    color: '#111411',
+    ...premiumTitleShadow,
+    color: colors.surface,
     fontFamily: typography.display.fontFamily,
     fontSize: 32,
     fontWeight: '600',
