@@ -35,6 +35,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
+    "safety:check": "node scripts/safety-check.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint app src",
     "export:web": "expo export --platform web"
