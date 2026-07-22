@@ -1,7 +1,9 @@
 import { Platform } from 'react-native';
 
 import { ApiError } from '@/src/api/client';
+import { getProducts } from '@/src/api/products';
 import { config } from '@/src/constants/config';
+import type { AppProduct } from '@/src/types/models';
 import { plainText } from '@/src/utils/text';
 
 type RawDokanAddress = {
@@ -261,5 +263,32 @@ export async function getSupplierProducts(id: number, page = 1, perPage = 12, si
     items: publishedProducts.map(mapDokanProduct),
     total: response.total,
     totalPages: response.totalPages,
+  };
+}
+
+export async function getHydratedSupplierProducts(
+  id: number,
+  page = 1,
+  perPage = 12,
+  signal?: AbortSignal,
+): Promise<SupplierPage<AppProduct>> {
+  const supplierPage = await getSupplierProducts(id, page, perPage, signal);
+  const productIds = [...new Set(supplierPage.items.map((product) => product.id))];
+
+  if (!productIds.length) {
+    return { items: [], total: supplierPage.total, totalPages: supplierPage.totalPages };
+  }
+
+  const hydratedProducts = await getProducts({
+    include: productIds,
+    orderBy: 'include',
+    perPage: productIds.length,
+  }, signal);
+  const productsById = new Map(hydratedProducts.map((product) => [product.id, product]));
+
+  return {
+    items: productIds.map((productId) => productsById.get(productId)).filter((product): product is AppProduct => !!product),
+    total: supplierPage.total,
+    totalPages: supplierPage.totalPages,
   };
 }

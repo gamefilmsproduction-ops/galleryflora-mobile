@@ -10,7 +10,7 @@ type IconName = ComponentProps<typeof Ionicons>['name'];
 const icons: Record<string, { active: IconName; inactive: IconName }> = {
   index: { active: 'home', inactive: 'home-outline' },
   catalog: { active: 'grid', inactive: 'grid-outline' },
-  suppliers: { active: 'storefront', inactive: 'storefront-outline' },
+  '(suppliers)': { active: 'storefront', inactive: 'storefront-outline' },
   favorites: { active: 'heart', inactive: 'heart-outline' },
   profile: { active: 'person', inactive: 'person-outline' },
 };
@@ -43,7 +43,7 @@ export default function TabLayout() {
       })}>
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
       <Tabs.Screen name="catalog" options={{ title: 'Catalog' }} />
-      <Tabs.Screen name="suppliers" options={{ title: 'Suppliers' }} />
+      <Tabs.Screen name="(suppliers)" options={{ href: '/suppliers', title: 'Suppliers' }} />
       <Tabs.Screen name="favorites" options={{ title: 'Favorites' }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
     </Tabs>

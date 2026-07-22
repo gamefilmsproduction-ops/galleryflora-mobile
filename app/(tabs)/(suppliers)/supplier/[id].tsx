@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,14 +14,16 @@ import {
 
 import {
   getSupplier,
-  getSupplierProducts,
+  getHydratedSupplierProducts,
   type AppSupplier,
-  type AppSupplierProduct,
 } from '@/src/api/suppliers';
 import { EmptyState } from '@/src/components/EmptyState';
 import { ErrorState } from '@/src/components/ErrorState';
+import { ProductCard } from '@/src/components/ProductCard';
+import { ProductGridSkeleton } from '@/src/components/ProductGridSkeleton';
 import { Screen } from '@/src/components/Screen';
 import { colors, layout, radius, shadows, spacing, typography } from '@/src/constants/theme';
+import type { AppProduct } from '@/src/types/models';
 
 const PAGE_SIZE = 12;
 
@@ -35,11 +37,11 @@ export default function SupplierDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const supplierId = parseSupplierId(id);
   const { width } = useWindowDimensions();
-  const columns = width < 768 ? 2 : width < 1100 ? 3 : 4;
+  const columns = width < 768 ? 2 : width < 1050 ? 3 : width < 1350 ? 4 : 5;
   const contentWidth = Math.min(width, layout.maxContentWidth) - layout.screenGutter * 2;
   const productWidth = (contentWidth - spacing.md * (columns - 1)) / columns;
   const [supplier, setSupplier] = useState<AppSupplier | null>(null);
-  const [products, setProducts] = useState<AppSupplierProduct[]>([]);
+  const [products, setProducts] = useState<AppProduct[]>([]);
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -62,7 +64,7 @@ export default function SupplierDetailsScreen() {
       try {
         const [nextSupplier, productPage] = await Promise.all([
           getSupplier(supplierId, controller.signal),
-          getSupplierProducts(supplierId, 1, PAGE_SIZE, controller.signal),
+          getHydratedSupplierProducts(supplierId, 1, PAGE_SIZE, controller.signal),
         ]);
         if (controller.signal.aborted) return;
         setSupplier(nextSupplier);
@@ -90,7 +92,7 @@ export default function SupplierDetailsScreen() {
     setIsLoadingMore(true);
     setMessage(null);
     try {
-      const response = await getSupplierProducts(supplierId, nextPage, PAGE_SIZE);
+      const response = await getHydratedSupplierProducts(supplierId, nextPage, PAGE_SIZE);
       setProducts((current) => {
         const byId = new Map(current.map((product) => [product.id, product]));
         response.items.forEach((product) => byId.set(product.id, product));
@@ -124,12 +126,12 @@ export default function SupplierDetailsScreen() {
   if (status === 'loading') {
     return (
       <Screen scroll={false}>
-        <Stack.Screen options={{ headerShown: false }} />
         {routeHeader}
-        <View accessibilityLabel="Loading supplier" style={styles.loading}>
+        <View accessibilityLabel="Loading supplier and real products" style={styles.loading}>
           <ActivityIndicator color={colors.primary} size="large" />
           <Text style={styles.loadingText}>Loading supplier profile…</Text>
         </View>
+        <ProductGridSkeleton cardWidth={productWidth} columns={columns} />
       </Screen>
     );
   }
@@ -137,7 +139,6 @@ export default function SupplierDetailsScreen() {
   if (status === 'error' || !supplier) {
     return (
       <Screen scroll={false}>
-        <Stack.Screen options={{ headerShown: false }} />
         {routeHeader}
         <ErrorState message={message ?? undefined} onRetry={retry} />
       </Screen>
@@ -180,13 +181,11 @@ export default function SupplierDetailsScreen() {
               {supplier.featured ? <View style={styles.profileBadge}><Ionicons color={colors.primaryDark} name="sparkles-outline" size={15} /><Text style={styles.profileBadgeText}>Featured</Text></View> : null}
             </View>
           </View>
-          {supplier.rating !== null && supplier.reviewCount > 0 ? (
-            <View style={styles.ratingRow}>
-              <Ionicons color={colors.star} name="star" size={16} />
-              <Text style={styles.ratingValue}>{supplier.rating.toFixed(1)}</Text>
-              <Text style={styles.ratingCount}>{supplier.reviewCount} reviews</Text>
-            </View>
-          ) : null}
+          <View style={styles.ratingRow}>
+            <Ionicons color={colors.star} name={supplier.rating !== null && supplier.rating >= 1 ? 'star' : 'star-outline'} size={16} />
+            <Text style={styles.ratingValue}>{(supplier.rating ?? 0).toFixed(1)}</Text>
+            <Text style={styles.ratingCount}>{supplier.reviewCount} reviews</Text>
+          </View>
         </View>
       </View>
 
@@ -196,8 +195,8 @@ export default function SupplierDetailsScreen() {
           <Text style={styles.productsTitle}>Supplier products</Text>
         </View>
         <View style={styles.productCountBadge}>
-          <Text style={styles.productCountValue}>{totalProducts}</Text>
-          <Text style={styles.productCountLabel}>products</Text>
+          <Text style={styles.productCountValue}>{products.length} / {totalProducts}</Text>
+          <Text style={styles.productCountLabel}>loaded</Text>
         </View>
       </View>
     </View>
@@ -211,13 +210,12 @@ export default function SupplierDetailsScreen() {
           {isLoadingMore ? <ActivityIndicator color={colors.surface} size="small" /> : null}
           <Text style={styles.loadMoreText}>{isLoadingMore ? 'Loading…' : 'Load more products'}</Text>
         </Pressable>
-      ) : products.length ? <Text style={styles.endText}>All loaded supplier products are shown.</Text> : null}
+      ) : products.length ? <Text style={styles.endText}>All {products.length} supplier products are loaded.</Text> : null}
     </View>
   );
 
   return (
     <Screen scroll={false}>
-      <Stack.Screen options={{ headerShown: false }} />
       <FlatList
         ListEmptyComponent={(
           <EmptyState
@@ -234,25 +232,7 @@ export default function SupplierDetailsScreen() {
         key={`supplier-products-${columns}`}
         keyExtractor={(product) => String(product.id)}
         numColumns={columns}
-        renderItem={({ item }) => (
-          <Pressable
-            accessibilityLabel={`View ${item.name}`}
-            accessibilityRole="button"
-            onPress={() => router.push(`/product/${item.id}`)}
-            style={({ pressed }) => [styles.productCard, { width: productWidth }, pressed && styles.pressed]}>
-            <View style={[styles.productImageWrap, { height: Math.max(110, Math.min(170, productWidth * 0.78)) }]}>
-              {item.imageUrl ? (
-                <Image accessibilityLabel={item.imageAlt} cachePolicy="memory-disk" contentFit="cover" source={item.imageUrl} style={styles.image} transition={180} />
-              ) : (
-                <View style={styles.productFallback}><Ionicons color={colors.primaryDark} name="flower-outline" size={30} /></View>
-              )}
-            </View>
-            <View style={styles.productBody}>
-              <Text numberOfLines={2} style={styles.productName}>{item.name}</Text>
-              <View style={styles.productAction}><Text style={styles.productActionText}>View product</Text><Ionicons color={colors.primaryDark} name="arrow-forward" size={15} /></View>
-            </View>
-          </Pressable>
-        )}
+        renderItem={({ item }) => <ProductCard product={item} width={productWidth} />}
         showsVerticalScrollIndicator={false}
       />
     </Screen>
@@ -260,12 +240,12 @@ export default function SupplierDetailsScreen() {
 }
 
 const styles = StyleSheet.create({
-  listContent: { paddingBottom: spacing.xxl },
+  listContent: { paddingBottom: 112 },
   routeHeader: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', minHeight: 68, paddingVertical: spacing.sm },
   routeTitle: { ...typography.h2, color: colors.text, flex: 1, textAlign: 'center' },
   headerButton: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, height: layout.minTouchTarget, justifyContent: 'center', width: layout.minTouchTarget },
   headerSpacer: { height: layout.minTouchTarget, width: layout.minTouchTarget },
-  loading: { alignItems: 'center', flex: 1, gap: spacing.md, justifyContent: 'center' },
+  loading: { alignItems: 'center', gap: spacing.md, justifyContent: 'center', paddingBottom: spacing.xl, paddingTop: spacing.xl },
   loadingText: { ...typography.body, color: colors.mutedText },
   profileCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.xl, borderWidth: 1, overflow: 'hidden', ...shadows.card },
   banner: { backgroundColor: colors.primarySoft, height: 180, position: 'relative' },
@@ -289,17 +269,10 @@ const styles = StyleSheet.create({
   productsHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.lg, marginTop: spacing.xxl },
   productsEyebrow: { ...typography.caption, color: colors.primaryDark, fontWeight: '800', letterSpacing: 1.1 },
   productsTitle: { ...typography.h2, color: colors.text, marginTop: spacing.xs },
-  productCountBadge: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: radius.lg, minWidth: 76, padding: spacing.sm },
-  productCountValue: { ...typography.h2, color: colors.primaryDark },
+  productCountBadge: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: radius.lg, minWidth: 92, padding: spacing.sm },
+  productCountValue: { ...typography.label, color: colors.primaryDark, fontSize: 16 },
   productCountLabel: { ...typography.caption, color: colors.mutedText },
   productRow: { gap: spacing.md, marginBottom: spacing.md },
-  productCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, overflow: 'hidden', ...shadows.card },
-  productImageWrap: { backgroundColor: colors.primarySoft, width: '100%' },
-  productFallback: { alignItems: 'center', flex: 1, justifyContent: 'center' },
-  productBody: { minHeight: 96, padding: spacing.md },
-  productName: { ...typography.label, color: colors.text, minHeight: 40 },
-  productAction: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, marginTop: spacing.sm },
-  productActionText: { ...typography.label, color: colors.primaryDark, fontSize: 12 },
   footer: { alignItems: 'center', paddingBottom: spacing.xl, paddingTop: spacing.lg },
   loadMore: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: radius.pill, flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', minHeight: 48, paddingHorizontal: spacing.xl },
   loadMoreText: { ...typography.label, color: colors.surface },
