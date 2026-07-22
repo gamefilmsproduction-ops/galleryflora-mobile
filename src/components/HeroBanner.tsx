@@ -1,98 +1,411 @@
 import { Image } from 'expo-image';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import { colors, layout, radius, spacing, typography } from '@/src/constants/theme';
 
+const heroImage = require('../../assets/images/galleryflora-home-hero.jpg');
+
 type HeroBannerProps = {
-  imageUrl?: string;
   isWide: boolean;
-  onAction: () => void;
+  onBecomeSupplier: () => void;
+  onFindFlowers: () => void;
 };
 
-export function HeroBanner({ imageUrl, isWide, onAction }: HeroBannerProps) {
-  const copy = (
-    <View style={[styles.copy, isWide && styles.copyWide]}>
-      <Text style={styles.eyebrow}>INTERNATIONAL FLOWER MARKETPLACE</Text>
-      <Text style={[styles.title, !isWide && styles.titleCompact]}>Fresh flowers from trusted suppliers</Text>
-      <Text style={styles.description}>
-        Source wholesale flowers directly from verified growers, compare transparent pricing and plan international delivery.
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={onAction}
-        style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
-        <Text style={styles.actionText}>Explore catalog</Text>
-      </Pressable>
-    </View>
-  );
+type AnimatedCtaProps = {
+  backgroundColor: string;
+  glowColor: string;
+  glowShadow: string;
+  isStacked: boolean;
+  label: string;
+  onPress: () => void;
+  pulseDelayMs: number;
+  reduceMotion: boolean;
+};
+
+const PULSE_SCALE = 1.018;
+const PULSE_HALF_DURATION = 900;
+const PULSE_PAUSE_DURATION = 1200;
+const BASE_GLOW_OPACITY = 0.08;
+const PEAK_GLOW_OPACITY = 0.26;
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
+
+function useReducedMotion() {
+  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (isMounted) setReduceMotion(enabled);
+    });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+
+    return () => {
+      isMounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  return reduceMotion;
+}
+
+function AnimatedCta({
+  backgroundColor,
+  glowColor,
+  glowShadow,
+  isStacked,
+  label,
+  onPress,
+  pulseDelayMs,
+  reduceMotion,
+}: AnimatedCtaProps) {
+  const [ambientScale] = useState(() => new Animated.Value(1));
+  const [ambientGlow] = useState(() => new Animated.Value(BASE_GLOW_OPACITY));
+  const [interactionScale] = useState(() => new Animated.Value(1));
+  const [interactionTranslateY] = useState(() => new Animated.Value(0));
+  const [interactionGlow] = useState(() => new Animated.Value(0));
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    ambientScale.stopAnimation();
+    ambientGlow.stopAnimation();
+    ambientScale.setValue(1);
+    ambientGlow.setValue(reduceMotion ? 0 : BASE_GLOW_OPACITY);
+    if (reduceMotion) return;
+
+    const pulse = Animated.loop(Animated.sequence([
+      Animated.delay(pulseDelayMs),
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(ambientScale, {
+            duration: PULSE_HALF_DURATION,
+            easing: Easing.inOut(Easing.sin),
+            toValue: PULSE_SCALE,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(ambientScale, {
+            duration: PULSE_HALF_DURATION,
+            easing: Easing.inOut(Easing.sin),
+            toValue: 1,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]),
+        Animated.sequence([
+          Animated.timing(ambientGlow, {
+            duration: PULSE_HALF_DURATION,
+            easing: Easing.inOut(Easing.sin),
+            toValue: PEAK_GLOW_OPACITY,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+          Animated.timing(ambientGlow, {
+            duration: PULSE_HALF_DURATION,
+            easing: Easing.inOut(Easing.sin),
+            toValue: BASE_GLOW_OPACITY,
+            useNativeDriver: USE_NATIVE_DRIVER,
+          }),
+        ]),
+      ]),
+      Animated.delay(Math.max(0, PULSE_PAUSE_DURATION - pulseDelayMs)),
+    ]));
+    pulse.start();
+
+    return () => {
+      pulse.stop();
+      ambientScale.stopAnimation();
+      ambientGlow.stopAnimation();
+    };
+  }, [ambientGlow, ambientScale, pulseDelayMs, reduceMotion]);
+
+  const animateInteraction = useCallback((
+    toScale: number,
+    toTranslateY: number,
+    toGlow: number,
+    spring = false,
+  ) => {
+    interactionScale.stopAnimation();
+    interactionTranslateY.stopAnimation();
+    interactionGlow.stopAnimation();
+    if (reduceMotion) {
+      interactionScale.setValue(toScale === 0.97 ? 0.97 : 1);
+      interactionTranslateY.setValue(0);
+      interactionGlow.setValue(0);
+      return;
+    }
+
+    const scaleAnimation = spring
+      ? Animated.spring(interactionScale, {
+          damping: 14,
+          mass: 0.55,
+          stiffness: 260,
+          toValue: toScale,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        })
+      : Animated.timing(interactionScale, {
+          duration: 150,
+          easing: Easing.out(Easing.quad),
+          toValue: toScale,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        });
+    const translateAnimation = spring
+      ? Animated.spring(interactionTranslateY, {
+          damping: 16,
+          mass: 0.55,
+          stiffness: 260,
+          toValue: toTranslateY,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        })
+      : Animated.timing(interactionTranslateY, {
+          duration: 150,
+          easing: Easing.out(Easing.quad),
+          toValue: toTranslateY,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        });
+
+    Animated.parallel([
+      scaleAnimation,
+      translateAnimation,
+      Animated.timing(interactionGlow, {
+        duration: 170,
+        easing: Easing.out(Easing.quad),
+        toValue: toGlow,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    ]).start();
+  }, [interactionGlow, interactionScale, interactionTranslateY, reduceMotion]);
 
   return (
-    <View style={[styles.banner, isWide && styles.bannerWide]}>
-      {copy}
-      <View style={[styles.visual, isWide && styles.visualWide]}>
-        {imageUrl ? (
-          <Image
-            accessibilityLabel="Fresh wholesale flowers"
-            cachePolicy="memory-disk"
-            contentFit="cover"
-            contentPosition="center"
-            source={imageUrl}
-            style={styles.image}
-            transition={220}
+    <Animated.View
+      style={[
+        styles.buttonMotion,
+        isStacked && styles.buttonMotionStacked,
+        {
+          transform: [
+            { scale: ambientScale },
+            { scale: interactionScale },
+            { translateY: interactionTranslateY },
+          ],
+        },
+      ]}>
+      <Animated.View
+        style={[
+          styles.ctaGlow,
+          {
+            backgroundColor: glowColor,
+            boxShadow: glowShadow,
+            opacity: Animated.add(ambientGlow, interactionGlow),
+          },
+        ]}
+      />
+      <Pressable
+        accessibilityRole="button"
+        onBlur={() => setFocused(false)}
+        onFocus={() => setFocused(true)}
+        onHoverIn={() => {
+          setHovered(true);
+          animateInteraction(1.02, -2, 0.16);
+        }}
+        onHoverOut={() => {
+          setHovered(false);
+          animateInteraction(1, 0, 0, true);
+        }}
+        onPress={onPress}
+        onPressIn={() => animateInteraction(0.97, 0, 0.1)}
+        onPressOut={() => animateInteraction(hovered ? 1.02 : 1, hovered ? -2 : 0, hovered ? 0.16 : 0, true)}
+        style={({ pressed }) => [
+          styles.cta,
+          { backgroundColor },
+          focused && styles.ctaFocused,
+          pressed && styles.ctaPressed,
+        ]}>
+        <Text adjustsFontSizeToFit minimumFontScale={0.86} numberOfLines={1} style={styles.ctaText}>
+          {label}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+export function HeroBanner({ isWide, onBecomeSupplier, onFindFlowers }: HeroBannerProps) {
+  const { width } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
+  const isCompact = width < 350;
+  const [opacity] = useState(() => new Animated.Value(0));
+  const [translateY] = useState(() => new Animated.Value(12));
+
+  useEffect(() => {
+    if (reduceMotion === null) return;
+    if (reduceMotion) {
+      opacity.setValue(1);
+      translateY.setValue(0);
+      return;
+    }
+
+    const entrance = Animated.parallel([
+      Animated.timing(opacity, {
+        duration: 390,
+        easing: Easing.out(Easing.cubic),
+        toValue: 1,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.timing(translateY, {
+        duration: 390,
+        easing: Easing.out(Easing.cubic),
+        toValue: 0,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    ]);
+    entrance.start();
+
+    return () => entrance.stop();
+  }, [opacity, reduceMotion, translateY]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.banner,
+        isCompact && styles.bannerCompact,
+        isWide && styles.bannerWide,
+        { opacity, transform: [{ translateY }] },
+      ]}>
+      <Image
+        accessibilityLabel="GalleryFlora pink and white flower marketplace"
+        cachePolicy="memory-disk"
+        contentFit="cover"
+        contentPosition={isWide ? 'right center' : { left: '47%', top: 'center' }}
+        source={heroImage}
+        style={styles.image}
+        transition={reduceMotion ? 0 : 220}
+      />
+      <View style={styles.imageOverlay} />
+
+      <View style={[styles.copy, isCompact && styles.copyCompact, isWide && styles.copyWide]}>
+        <View>
+          <Text style={[styles.title, isCompact && styles.titleCompact, isWide && styles.titleWide]}>
+            INTERNATIONAL
+          </Text>
+          <Text style={[styles.title, styles.titleAccent, isCompact && styles.titleCompact, isWide && styles.titleWide]}>
+            MARKETPLACE
+          </Text>
+          <Text style={[styles.title, isCompact && styles.titleCompact, isWide && styles.titleWide]}>
+            FLOWER SUPPLIERS
+          </Text>
+        </View>
+
+        <View style={[styles.actions, isCompact && styles.actionsStacked]}>
+          <AnimatedCta
+            backgroundColor={colors.primary}
+            glowColor="rgba(16, 184, 102, 0.58)"
+            glowShadow="0 0 18px rgba(16, 184, 102, 0.58)"
+            isStacked={isCompact}
+            label="Find flowers"
+            onPress={onFindFlowers}
+            pulseDelayMs={0}
+            reduceMotion={reduceMotion === true}
           />
-        ) : (
-          <View style={styles.visualFallback} />
-        )}
-        <View style={styles.imageOverlay} />
-        <View style={styles.deliveryBadge}>
-          <Text style={styles.deliveryValue}>14 countries</Text>
-          <Text style={styles.deliveryLabel}>International supply network</Text>
+          <AnimatedCta
+            backgroundColor={colors.accent}
+            glowColor="rgba(255, 116, 107, 0.55)"
+            glowShadow="0 0 18px rgba(255, 116, 107, 0.55)"
+            isStacked={isCompact}
+            label="Become a supplier"
+            onPress={onBecomeSupplier}
+            pulseDelayMs={600}
+            reduceMotion={reduceMotion === true}
+          />
         </View>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   banner: {
-    backgroundColor: colors.primaryDark,
     borderRadius: radius.xl,
+    height: 370,
     marginTop: spacing.lg,
     overflow: 'hidden',
+    position: 'relative',
   },
-  bannerWide: { flexDirection: 'row', minHeight: 390 },
-  copy: { padding: spacing.lg },
-  copyWide: { flex: 1.08, justifyContent: 'center', padding: spacing.xxxl },
-  eyebrow: { ...typography.caption, color: colors.mint, fontWeight: '800', letterSpacing: 1.2 },
-  title: { ...typography.display, color: colors.surface, fontSize: 42, lineHeight: 48, marginTop: spacing.md, maxWidth: 580 },
-  titleCompact: { fontSize: 28, lineHeight: 34 },
-  description: { ...typography.body, color: colors.onDarkMuted, marginTop: spacing.md, maxWidth: 560 },
-  action: {
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: colors.surface,
-    borderRadius: radius.pill,
-    justifyContent: 'center',
-    marginTop: spacing.lg,
-    minHeight: layout.minTouchTarget,
-    paddingHorizontal: spacing.xl,
-  },
-  actionText: { ...typography.label, color: colors.primaryDark },
-  pressed: { opacity: 0.75 },
-  visual: { height: 190, position: 'relative' },
-  visualWide: { flex: 0.92, height: 'auto', minHeight: 390 },
-  image: { height: '100%', width: '100%' },
-  visualFallback: { backgroundColor: colors.primary, flex: 1 },
-  imageOverlay: { backgroundColor: colors.overlay, bottom: 0, left: 0, opacity: 0.26, position: 'absolute', right: 0, top: 0 },
-  deliveryBadge: {
-    backgroundColor: colors.surfaceOverlay,
-    borderRadius: radius.lg,
-    bottom: spacing.lg,
-    left: spacing.lg,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+  bannerCompact: { height: 390 },
+  bannerWide: { height: 410 },
+  image: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
+  imageOverlay: {
+    backgroundColor: 'rgba(255, 255, 255, 0.34)',
+    bottom: 0,
+    left: 0,
     position: 'absolute',
+    pointerEvents: 'none',
+    right: 0,
+    top: 0,
   },
-  deliveryValue: { ...typography.label, color: colors.text },
-  deliveryLabel: { ...typography.caption, color: colors.mutedText, marginTop: 2 },
+  copy: {
+    flex: 1,
+    justifyContent: 'center',
+    maxWidth: 560,
+    padding: spacing.xl,
+  },
+  copyCompact: { padding: spacing.lg },
+  copyWide: { maxWidth: 680, padding: spacing.xxxl },
+  title: {
+    color: '#111411',
+    fontFamily: typography.display.fontFamily,
+    fontSize: 32,
+    fontWeight: '600',
+    letterSpacing: 1,
+    lineHeight: 35,
+  },
+  titleCompact: { fontSize: 28, letterSpacing: 0.2, lineHeight: 31 },
+  titleWide: { fontSize: 46, lineHeight: 51 },
+  titleAccent: { color: colors.accent, fontWeight: '700' },
+  actions: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    marginTop: spacing.xl,
+    maxWidth: 430,
+  },
+  actionsStacked: { flexDirection: 'column', gap: spacing.sm, maxWidth: 220 },
+  buttonMotion: { flex: 1 },
+  buttonMotionStacked: {
+    flexBasis: 'auto',
+    flexGrow: 0,
+    flexShrink: 0,
+    minHeight: layout.minTouchTarget,
+    width: '100%',
+  },
+  ctaGlow: {
+    borderRadius: radius.md,
+    bottom: 0,
+    left: 0,
+    position: 'absolute',
+    pointerEvents: 'none',
+    right: 0,
+    top: 0,
+    transform: [{ scale: 1.04 }],
+  },
+  cta: {
+    alignItems: 'center',
+    borderColor: 'transparent',
+    borderRadius: radius.md,
+    borderWidth: 2,
+    justifyContent: 'center',
+    minHeight: 46,
+    paddingHorizontal: spacing.md,
+  },
+  ctaFocused: {
+    borderColor: colors.surface,
+    boxShadow: '0 0 0 3px rgba(23, 32, 28, 0.32)',
+  },
+  ctaPressed: { opacity: 0.9 },
+  ctaText: { ...typography.label, color: colors.surface, fontWeight: '600', textAlign: 'center' },
 });

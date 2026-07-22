@@ -47,9 +47,6 @@ export function HomeMarketplace() {
   const categoryCardWidth = isWide
     ? 160
     : Math.min(160, Math.max(112, (contentWidth - spacing.md * 1.5) / 2.45));
-  const heroAsset = products.find((product) => product.images.length)?.images[0];
-  const heroImage = heroAsset?.url;
-
   const openCategory = (category: AppCategory) => {
     router.push({
       pathname: routes.catalog,
@@ -90,7 +87,11 @@ export function HomeMarketplace() {
 
       {status === 'success' ? (
         <>
-          <HeroBanner imageUrl={heroImage} isWide={isWide} onAction={() => router.push(routes.catalog)} />
+          <HeroBanner
+            isWide={isWide}
+            onBecomeSupplier={() => router.push(routes.suppliers)}
+            onFindFlowers={() => router.push(routes.catalog)}
+          />
 
           <View style={styles.section}>
             <SectionHeader
