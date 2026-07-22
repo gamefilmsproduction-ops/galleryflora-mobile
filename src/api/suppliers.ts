@@ -1,0 +1,265 @@
+import { Platform } from 'react-native';
+
+import { ApiError } from '@/src/api/client';
+import { config } from '@/src/constants/config';
+import { plainText } from '@/src/utils/text';
+
+type RawDokanAddress = {
+  city?: unknown;
+  country?: unknown;
+  state?: unknown;
+};
+
+type RawDokanRating = {
+  count?: unknown;
+  rating?: unknown;
+};
+
+type RawDokanStore = {
+  address?: unknown;
+  banner?: unknown;
+  featured?: unknown;
+  gravatar?: unknown;
+  id: number;
+  location?: unknown;
+  rating?: unknown;
+  registered?: unknown;
+  shop_url?: unknown;
+  store_name: string;
+  trusted?: unknown;
+};
+
+type RawDokanProduct = {
+  id: number;
+  images?: unknown;
+  name: string;
+  slug?: unknown;
+  status?: unknown;
+};
+
+type RawDokanProductImage = {
+  alt?: unknown;
+  name?: unknown;
+  src?: unknown;
+};
+
+export type AppSupplier = {
+  avatarUrl: string | null;
+  bannerUrl: string | null;
+  city: string | null;
+  countryCode: string | null;
+  countryName: string | null;
+  featured: boolean;
+  id: number;
+  location: string | null;
+  name: string;
+  rating: number | null;
+  registeredAt: string | null;
+  reviewCount: number;
+  shopUrl: string | null;
+  trusted: boolean;
+};
+
+export type AppSupplierProduct = {
+  id: number;
+  imageAlt: string;
+  imageUrl: string | null;
+  name: string;
+  slug: string | null;
+};
+
+export type SupplierPage<T> = {
+  items: T[];
+  total: number;
+  totalPages: number;
+};
+
+export type SupplierQuery = {
+  bypassCache?: boolean;
+  order?: 'asc' | 'desc';
+  orderBy?: 'registered';
+  page?: number;
+  perPage?: number;
+  search?: string;
+  status?: 'all' | 'approved';
+};
+
+const countryNames: Record<string, string> = {
+  BD: 'Bangladesh',
+  EC: 'Ecuador',
+  PY: 'Paraguay',
+  US: 'United States',
+  UZ: 'Uzbekistan',
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isRawDokanStore(value: unknown): value is RawDokanStore {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'number' && typeof value.store_name === 'string';
+}
+
+function isRawDokanProduct(value: unknown): value is RawDokanProduct {
+  if (!isRecord(value)) return false;
+  return typeof value.id === 'number' && typeof value.name === 'string';
+}
+
+function readText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = plainText(value).trim();
+  return normalized || null;
+}
+
+function readNumber(value: unknown): number | null {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function normalizeImageUrl(value: unknown, allowDefaultBanner = true): string | null {
+  const url = readText(value);
+  if (!url) return null;
+  if (!allowDefaultBanner && url.includes('/plugins/dokan-lite/assets/images/default-store-banner.png')) return null;
+  return /^https?:\/\//i.test(url) ? url : null;
+}
+
+export function mapDokanStore(store: RawDokanStore): AppSupplier {
+  const address = isRecord(store.address) ? store.address as RawDokanAddress : null;
+  const countryCode = readText(address?.country)?.toUpperCase() ?? null;
+  const countryName = countryCode ? countryNames[countryCode] ?? countryCode : null;
+  const city = readText(address?.city);
+  const explicitLocation = readText(store.location);
+  const location = explicitLocation || [city, countryName].filter(Boolean).join(', ') || countryName;
+  const ratingData = isRecord(store.rating) ? store.rating as RawDokanRating : null;
+  const reviewCount = Math.max(0, Math.trunc(readNumber(ratingData?.count) ?? 0));
+  const ratingValue = readNumber(ratingData?.rating);
+
+  return {
+    avatarUrl: normalizeImageUrl(store.gravatar),
+    bannerUrl: normalizeImageUrl(store.banner, false),
+    city,
+    countryCode,
+    countryName,
+    featured: store.featured === true,
+    id: store.id,
+    location,
+    name: plainText(store.store_name).trim() || `Supplier ${store.id}`,
+    rating: reviewCount > 0 && ratingValue !== null ? ratingValue : null,
+    registeredAt: readText(store.registered),
+    reviewCount,
+    shopUrl: normalizeImageUrl(store.shop_url),
+    trusted: store.trusted === true,
+  };
+}
+
+export function mapDokanProduct(product: RawDokanProduct): AppSupplierProduct {
+  const images = Array.isArray(product.images) ? product.images.filter(isRecord) as RawDokanProductImage[] : [];
+  const firstImage = images[0];
+  const name = plainText(product.name).trim() || `Product ${product.id}`;
+
+  return {
+    id: product.id,
+    imageAlt: readText(firstImage?.alt) || readText(firstImage?.name) || name,
+    imageUrl: normalizeImageUrl(firstImage?.src),
+    name,
+    slug: readText(product.slug),
+  };
+}
+
+type RequestQuery = Record<string, string | number | boolean | null | undefined>;
+
+async function requestDokan(path: 'stores' | 'store' | 'products', options: {
+  bypassCache?: boolean;
+  query?: RequestQuery;
+  signal?: AbortSignal;
+  storeId?: number;
+} = {}): Promise<{ data: unknown; total: number; totalPages: number }> {
+  const isWeb = Platform.OS === 'web';
+  const galleryFloraOrigin = new URL(config.apiBaseUrl).origin;
+  const nativeBase = `${galleryFloraOrigin}/wp-json/dokan/v1/stores`;
+  const baseUrl = isWeb ? '/api/galleryflora/suppliers' : nativeBase;
+  const params = new URLSearchParams();
+
+  Object.entries(options.query ?? {}).forEach(([key, value]) => {
+    if (value !== null && value !== undefined && value !== '') params.set(key, String(value));
+  });
+  if (isWeb && options.storeId) params.set('store_id', String(options.storeId));
+  if (isWeb && path === 'products') params.set('include_products', 'true');
+
+  const nativePath = !isWeb && options.storeId
+    ? `/${options.storeId}${path === 'products' ? '/products' : ''}`
+    : '';
+  const requestUrl = `${baseUrl}${nativePath}${params.size ? `?${params.toString()}` : ''}`;
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort(options.signal?.reason);
+  options.signal?.addEventListener('abort', abortFromCaller, { once: true });
+  const timeout = setTimeout(() => controller.abort('Request timed out'), config.apiTimeoutMs);
+
+  try {
+    const response = await fetch(requestUrl, {
+      cache: options.bypassCache ? 'no-store' : 'default',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new ApiError(`GalleryFlora suppliers API returned HTTP ${response.status}.`, response.status);
+    const data: unknown = await response.json();
+    const fallbackCount = Array.isArray(data) ? data.length : data ? 1 : 0;
+    const total = Number(response.headers.get('x-wp-total')) || fallbackCount;
+    const totalPages = Number(response.headers.get('x-wp-totalpages')) || (fallbackCount ? 1 : 0);
+    return { data, total, totalPages };
+  } catch (error: unknown) {
+    if (error instanceof ApiError) throw error;
+    if (controller.signal.aborted) {
+      throw new ApiError(options.signal?.aborted ? 'Request cancelled.' : 'GalleryFlora suppliers API timed out.');
+    }
+    throw new ApiError(error instanceof Error ? error.message : 'GalleryFlora suppliers request failed.');
+  } finally {
+    clearTimeout(timeout);
+    options.signal?.removeEventListener('abort', abortFromCaller);
+  }
+}
+
+export async function getSuppliers(query: SupplierQuery = {}, signal?: AbortSignal): Promise<SupplierPage<AppSupplier>> {
+  const response = await requestDokan('stores', {
+    bypassCache: query.bypassCache,
+    query: {
+      order: query.order ?? 'desc',
+      orderby: query.orderBy ?? 'registered',
+      page: query.page ?? 1,
+      per_page: query.perPage ?? 6,
+      search: query.search,
+      status: query.status ?? 'approved',
+    },
+    signal,
+  });
+  if (!Array.isArray(response.data) || !response.data.every(isRawDokanStore)) {
+    throw new Error('GalleryFlora suppliers response has an unexpected shape.');
+  }
+  return { items: response.data.map(mapDokanStore), total: response.total, totalPages: response.totalPages };
+}
+
+export async function getSupplier(id: number, signal?: AbortSignal): Promise<AppSupplier> {
+  const response = await requestDokan('store', { signal, storeId: id });
+  if (!isRawDokanStore(response.data)) {
+    throw new Error('GalleryFlora supplier response has an unexpected shape.');
+  }
+  return mapDokanStore(response.data);
+}
+
+export async function getSupplierProducts(id: number, page = 1, perPage = 12, signal?: AbortSignal): Promise<SupplierPage<AppSupplierProduct>> {
+  const response = await requestDokan('products', {
+    query: { page, per_page: perPage },
+    signal,
+    storeId: id,
+  });
+  if (!Array.isArray(response.data) || !response.data.every(isRawDokanProduct)) {
+    throw new Error('GalleryFlora supplier products response has an unexpected shape.');
+  }
+  const publishedProducts = response.data.filter((product) => product.status === undefined || product.status === 'publish');
+  return {
+    items: publishedProducts.map(mapDokanProduct),
+    total: response.total,
+    totalPages: response.totalPages,
+  };
+}

@@ -7,6 +7,7 @@ import { EmptyState } from '@/src/components/EmptyState';
 import { ErrorState } from '@/src/components/ErrorState';
 import { HeroBanner } from '@/src/components/HeroBanner';
 import { MarketplaceBenefits } from '@/src/components/MarketplaceBenefits';
+import { PopularSuppliers } from '@/src/components/PopularSuppliers';
 import { PopularProductsCarousel } from '@/src/components/PopularProductsCarousel';
 import { PopularCategoriesCarousel } from '@/src/components/PopularCategoriesCarousel';
 import { ProductGridSkeleton } from '@/src/components/ProductGridSkeleton';
@@ -44,6 +45,7 @@ export function HomeMarketplace() {
   const productColumns = width >= 1080 ? 4 : 3;
   const wideCardWidth = (contentWidth - spacing.md * (productColumns - 1)) / productColumns;
   const phoneCardWidth = Math.min(220, Math.max(184, width * 0.56));
+  const supplierCardWidth = isWide ? 250 : Math.min(250, Math.max(190, contentWidth / 1.58));
   const visibleCategories = resolvePopularCategories(categories);
   const categoryCardWidth = isWide
     ? 160
@@ -95,6 +97,13 @@ export function HomeMarketplace() {
           />
 
           <MarketplaceBenefits />
+
+          <View style={styles.section}>
+            <PopularSuppliers
+              cardWidth={supplierCardWidth}
+              onViewAll={() => router.push(routes.suppliers)}
+            />
+          </View>
 
           <View style={styles.section}>
             <SectionHeader
