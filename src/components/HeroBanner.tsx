@@ -15,6 +15,21 @@ import {
 import { colors, layout, radius, spacing, typography } from '@/src/constants/theme';
 
 const heroImage = require('../../assets/images/galleryflora-home-hero.jpg');
+const heroContrastOverlay = {
+  uri: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="hero-contrast" x1="0" y1="0" x2="1" y2="0.72">
+          <stop offset="0" stop-color="white" stop-opacity="0.30" />
+          <stop offset="0.48" stop-color="white" stop-opacity="0.20" />
+          <stop offset="0.76" stop-color="white" stop-opacity="0.13" />
+          <stop offset="1" stop-color="white" stop-opacity="0.10" />
+        </linearGradient>
+      </defs>
+      <rect width="100" height="100" fill="url(#hero-contrast)" />
+    </svg>
+  `)}`,
+};
 
 type HeroBannerProps = {
   isWide: boolean;
@@ -287,7 +302,12 @@ export function HeroBanner({ isWide, onBecomeSupplier, onFindFlowers }: HeroBann
         style={styles.image}
         transition={reduceMotion ? 0 : 220}
       />
-      <View style={styles.imageOverlay} />
+      <Image
+        accessible={false}
+        contentFit="fill"
+        source={heroContrastOverlay}
+        style={styles.imageOverlay}
+      />
 
       <View style={[styles.copy, isCompact && styles.copyCompact, isWide && styles.copyWide]}>
         <View>
@@ -341,7 +361,6 @@ const styles = StyleSheet.create({
   bannerWide: { height: 410 },
   image: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
   imageOverlay: {
-    backgroundColor: 'rgba(255, 255, 255, 0.34)',
     bottom: 0,
     left: 0,
     position: 'absolute',
