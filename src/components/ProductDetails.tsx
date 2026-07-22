@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -15,6 +15,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ErrorState } from '@/src/components/ErrorState';
 import { Price } from '@/src/components/Price';
@@ -33,6 +34,7 @@ type ProductDetailsProps = {
 
 export function ProductDetails({ productId }: ProductDetailsProps) {
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const { addProduct } = useCart();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { message, product, retry, status } = useProduct(productId);
@@ -43,10 +45,15 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
   const galleryRef = useRef<FlatList<AppImage>>(null);
+  const confirmationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isWide = width >= breakpoints.tablet;
   const contentWidth = Math.min(width, layout.maxContentWidth) - layout.screenGutter * 2;
   const galleryWidth = isWide ? Math.min(600, (contentWidth - spacing.xl) * 0.54) : contentWidth;
   const saved = productId ? isFavorite(productId) : false;
+
+  useEffect(() => () => {
+    if (confirmationTimerRef.current) clearTimeout(confirmationTimerRef.current);
+  }, []);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -126,6 +133,8 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
   const displayedPrice = selectedVariation?.price ?? product.price;
   const displayedInStock = selectedVariation?.isInStock ?? product.isInStock;
   const displayedPurchasable = selectedVariation?.isPurchasable ?? product.isPurchasable;
+  const usefulCategories = product.categoryNames.filter((category) => category.trim().toLocaleLowerCase() !== 'main');
+  const categoryLabel = usefulCategories.length ? `Category: ${usefulCategories.join(' · ')}` : null;
   const optionsComplete = !product.isVariable || variationAttributes.every((attribute) => !!selectedAttributes[attribute.key]);
   const canAdd = optionsComplete && !!(!product.isVariable || selectedVariation) && displayedInStock && displayedPurchasable;
   const actionLabel = product.isVariable
@@ -134,6 +143,7 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
 
   const selectOption = (key: string, value: string) => {
     setSelectedAttributes((current) => ({ ...current, [key]: value }));
+    if (confirmationTimerRef.current) clearTimeout(confirmationTimerRef.current);
     setActionMessage(null);
     setValidationMessage(null);
   };
@@ -159,6 +169,11 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
     });
     setValidationMessage(null);
     setActionMessage(`${quantity} item${quantity === 1 ? '' : 's'} added to your cart.`);
+    if (confirmationTimerRef.current) clearTimeout(confirmationTimerRef.current);
+    confirmationTimerRef.current = setTimeout(() => {
+      setActionMessage(null);
+      confirmationTimerRef.current = null;
+    }, 2200);
   };
 
   const purchasePanel = (
@@ -257,7 +272,7 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
                   {displayedInStock ? 'In stock' : 'Unavailable'}
                 </Text>
               </View>
-              {product.categoryNames.length ? <Text numberOfLines={1} style={styles.categoryText}>{product.categoryNames.join(' · ')}</Text> : null}
+              {categoryLabel ? <Text numberOfLines={2} style={styles.categoryText}>{categoryLabel}</Text> : null}
             </View>
             <Text style={styles.name}>{product.name}</Text>
             <Price money={displayedPrice} style={styles.price} />
@@ -299,7 +314,7 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
         </View>
       </ScrollView>
       {!isWide ? (
-        <View style={styles.stickyAction}>
+        <View style={[styles.stickyAction, { paddingBottom: Math.max(spacing.sm, insets.bottom) }]}>
           {validationMessage ? <Text accessibilityRole="alert" style={styles.stickyValidation}>{validationMessage}</Text> : null}
           {actionMessage ? <Text accessibilityRole="alert" style={styles.stickyConfirmation}>{actionMessage}</Text> : null}
           {purchasePanel}
@@ -317,7 +332,7 @@ const styles = StyleSheet.create({
   loading: { alignItems: 'center', flex: 1, gap: spacing.md, justifyContent: 'center' },
   loadingText: { ...typography.body, color: colors.mutedText },
   scrollContent: { paddingBottom: spacing.xxl },
-  scrollContentPhone: { paddingBottom: spacing.lg },
+  scrollContentPhone: { paddingBottom: spacing.xxl },
   layout: { gap: spacing.xl, marginTop: spacing.lg },
   layoutWide: { alignItems: 'flex-start', flexDirection: 'row' },
   imageFrame: { alignItems: 'center', aspectRatio: 1, backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.xl, borderWidth: 1, justifyContent: 'center', overflow: 'hidden' },

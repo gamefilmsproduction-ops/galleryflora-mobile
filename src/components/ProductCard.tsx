@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { memo } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 
 import { Price } from '@/src/components/Price';
@@ -19,12 +19,18 @@ type ProductCardProps = {
 function ProductCardComponent({ product, width }: ProductCardProps) {
   const { addProduct } = useCart();
   const { isFavorite, toggleFavorite } = useFavorites();
+  const [justAdded, setJustAdded] = useState(false);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saved = isFavorite(product.id);
   const image = product.images[0];
   const compact = width < 180;
   const imageHeight = Math.min(188, Math.max(130, width * 0.72));
   const cardHeight = compact ? 402 : 432;
   const openProduct = () => router.push(routes.product(product.id));
+
+  useEffect(() => () => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+  }, []);
 
   const handleFavoriteToggle = (event: GestureResponderEvent) => {
     event.stopPropagation();
@@ -34,7 +40,15 @@ function ProductCardComponent({ product, width }: ProductCardProps) {
   const handleProductAction = (event: GestureResponderEvent) => {
     event.stopPropagation();
     if (product.isVariable) openProduct();
-    else addProduct(product);
+    else {
+      addProduct(product);
+      setJustAdded(true);
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = setTimeout(() => {
+        setJustAdded(false);
+        feedbackTimerRef.current = null;
+      }, 1600);
+    }
   };
 
   return (
@@ -110,7 +124,7 @@ function ProductCardComponent({ product, width }: ProductCardProps) {
       </Pressable>
 
       <Pressable
-        accessibilityLabel={product.isVariable ? `Select options for ${product.name}` : `Add ${product.name} to cart`}
+        accessibilityLabel={product.isVariable ? `Select options for ${product.name}` : justAdded ? `${product.name} added to cart` : `Add ${product.name} to cart`}
         accessibilityRole="button"
         disabled={!product.isPurchasable || !product.isInStock}
         onPress={handleProductAction}
@@ -121,11 +135,11 @@ function ProductCardComponent({ product, width }: ProductCardProps) {
         ]}>
         <Ionicons
           color={colors.surface}
-          name={product.isVariable ? 'options-outline' : 'bag-add-outline'}
+          name={product.isVariable ? 'options-outline' : justAdded ? 'checkmark-circle-outline' : 'bag-add-outline'}
           size={16}
         />
         <Text numberOfLines={1} style={styles.actionText}>
-          {product.isVariable ? 'Select options' : 'Add to cart'}
+          {product.isVariable ? 'Select options' : justAdded ? 'Added' : 'Add to cart'}
         </Text>
       </Pressable>
     </View>

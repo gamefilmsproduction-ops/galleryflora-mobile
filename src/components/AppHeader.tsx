@@ -85,6 +85,7 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     gap: spacing.sm,
+    overflow: 'visible',
   },
   action: {
     alignItems: 'center',
@@ -94,6 +95,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     height: layout.minTouchTarget,
     justifyContent: 'center',
+    overflow: 'visible',
     position: 'relative',
     width: layout.minTouchTarget,
   },
@@ -106,8 +108,8 @@ const styles = StyleSheet.create({
     height: 18,
     justifyContent: 'center',
     position: 'absolute',
-    right: -3,
-    top: -4,
+    right: 2,
+    top: 2,
     minWidth: 18,
     paddingHorizontal: 3,
   },

@@ -45,7 +45,7 @@ function CartLine({ item }: { item: CartItem }) {
             style={({ pressed }) => [styles.stepButton, item.quantity <= 1 && styles.disabledStep, pressed && styles.pressed]}>
             <Ionicons color={colors.text} name="remove" size={18} />
           </Pressable>
-          <Text accessibilityLabel={`${item.quantity} items`} style={styles.quantity}>{item.quantity}</Text>
+          <Text accessibilityLabel={`${item.quantity} units`} style={styles.quantity}>{item.quantity}</Text>
           <Pressable
             accessibilityLabel={`Increase ${item.productName} quantity`}
             accessibilityRole="button"
@@ -72,6 +72,7 @@ export function CartMarketplace() {
   const { clearCart, isHydrated, itemCount, items, subtotal } = useCart();
   const isWide = width >= 900;
   const subtotalMoney = items[0] ? { ...items[0].unitPrice, amount: subtotal, range: null } : null;
+  const cartSummary = `${items.length} ${items.length === 1 ? 'product' : 'products'} · ${itemCount} ${itemCount === 1 ? 'unit' : 'units'}`;
 
   if (!isHydrated) {
     return (
@@ -101,7 +102,7 @@ export function CartMarketplace() {
         <View>
           <Text style={styles.eyebrow}>YOUR ORDER</Text>
           <Text style={styles.title}>Shopping cart</Text>
-          <Text style={styles.subtitle}>{itemCount} {itemCount === 1 ? 'item' : 'items'} reserved locally</Text>
+          <Text style={styles.subtitle}>{cartSummary}</Text>
         </View>
         <Pressable accessibilityRole="button" onPress={clearCart} style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}>
           <Text style={styles.clearText}>Clear cart</Text>
