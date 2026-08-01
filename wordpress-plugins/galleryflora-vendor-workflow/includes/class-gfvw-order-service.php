@@ -166,6 +166,10 @@ final class GFVW_Order_Service {
 			'new_state' => GFVW_Response_Normalizer::normalize_state( $event['new_state'] ?? '' ),
 			'timestamp' => sanitize_text_field( $event['timestamp'] ?? '' ),
 		);
+		$last = end( $history );
+		if ( is_array( $last ) && isset( $last['vendor_user_id'], $last['action'], $last['previous_state'], $last['new_state'] ) && $last['vendor_user_id'] === $safe['vendor_user_id'] && $last['action'] === $safe['action'] && $last['previous_state'] === $safe['previous_state'] && $last['new_state'] === $safe['new_state'] ) {
+			return $history;
+		}
 		$history[] = $safe;
 		return array_slice( $history, -self::MAX_AUDIT_ENTRIES );
 	}

@@ -3,6 +3,29 @@
 use GFVW\GFVW_Order_Service;
 use GFVW\GFVW_Response_Normalizer;
 
+final class GFVW_Test_Date {
+	public function format( $format ) {
+		return '2026-01-01T00:00:00+00:00';
+	}
+}
+
+final class GFVW_Test_Item {
+	public function get_name() { return 'Test rose'; }
+	public function get_product_id() { return 7308; }
+	public function get_quantity() { return 2; }
+	public function get_total() { return '12.50'; }
+}
+
+final class GFVW_Test_Order {
+	public function get_id() { return 4425; }
+	public function get_order_number() { return '4425'; }
+	public function get_date_created() { return new GFVW_Test_Date(); }
+	public function get_status() { return 'processing'; }
+	public function get_currency() { return 'EUR'; }
+	public function get_total() { return '25.00'; }
+	public function get_items() { return array( 19 => new GFVW_Test_Item() ); }
+}
+
 // Non-production pure-function checks. Never run against a WordPress installation.
 if ( ! defined( 'ABSPATH' ) ) {
 	define( 'ABSPATH', __DIR__ . DIRECTORY_SEPARATOR );
@@ -25,7 +48,9 @@ if ( ! function_exists( 'sanitize_text_field' ) ) {
 require_once dirname( __DIR__ ) . '/includes/class-gfvw-response-normalizer.php';
 require_once dirname( __DIR__ ) . '/includes/class-gfvw-order-service.php';
 
-$fail = static function ( $condition, $message ) {
+$assertions = 0;
+$fail = static function ( $condition, $message ) use ( &$assertions ) {
+	$assertions++;
 	if ( ! $condition ) {
 		fwrite( STDERR, "FAIL: {$message}\n" );
 		exit( 1 );
@@ -38,7 +63,10 @@ $fail( GFVW_Response_Normalizer::next_state( 'preparing', 'mark_ready' ) === 're
 $fail( GFVW_Response_Normalizer::next_state( 'ready_for_dispatch', 'hand_to_delivery' ) === 'handed_to_delivery', 'ready -> handed' );
 $fail( GFVW_Response_Normalizer::next_state( 'new', 'mark_ready' ) === null, 'skipped transition rejected' );
 $fail( GFVW_Response_Normalizer::next_state( 'accepted', 'accept' ) === null, 'repeated action rejected' );
+$fail( GFVW_Response_Normalizer::next_state( 'handed_to_delivery', 'start_preparing' ) === null, 'backward transition rejected' );
+$fail( GFVW_Response_Normalizer::next_state( 'new', 'unknown_action' ) === null, 'unknown action rejected' );
 $fail( GFVW_Response_Normalizer::next_state( 'unknown', 'accept' ) === null, 'unknown state rejected' );
+$fail( GFVW_Response_Normalizer::normalize_state( 'completed' ) === 'unknown', 'unsupported stored state is safe' );
 
 $history = array();
 for ( $index = 1; $index <= 55; $index++ ) {
@@ -52,5 +80,18 @@ for ( $index = 1; $index <= 55; $index++ ) {
 }
 $fail( count( $history ) === 50, 'audit history is capped at 50 entries' );
 $fail( $history[0]['vendor_user_id'] === 17 && $history[49]['new_state'] === 'accepted', 'audit entries are sanitized' );
+$duplicate = GFVW_Order_Service::append_audit_entry( $history, array(
+	'vendor_user_id' => 17,
+	'action' => 'accept',
+	'previous_state' => 'new',
+	'new_state' => 'accepted',
+	'timestamp' => '2026-01-02T00:00:00+00:00',
+) );
+$fail( count( $duplicate ) === count( $history ), 'duplicate audit transition is suppressed' );
 
-fwrite( STDOUT, "GFVW_STATE_TESTS_PASSED\n" );
+$normalized = GFVW_Response_Normalizer::normalize_order( new GFVW_Test_Order(), 'accepted' );
+$fail( array_keys( $normalized ) === array( 'id', 'number', 'date', 'woo_status', 'fulfillment_state', 'allowed_next_action', 'currency', 'vendor_total', 'line_items' ), 'normalized order fields are allowlisted' );
+$fail( array_keys( $normalized['line_items'][0] ) === array( 'id', 'product_id', 'name', 'quantity', 'total' ), 'normalized line item fields are allowlisted' );
+$fail( $normalized['fulfillment_state'] === 'accepted' && $normalized['allowed_next_action'] === 'start_preparing', 'normalized state and next action are persisted safely' );
+
+fwrite( STDOUT, "GFVW_STATE_TESTS_PASSED assertions={$assertions}\n" );
