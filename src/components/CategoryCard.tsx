@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, radius, shadows, spacing, typography } from '@/src/constants/theme';
+import { useI18n } from '@/src/i18n';
 import type { AppCategory } from '@/src/types/models';
 
 type CategoryCardProps = {
@@ -12,9 +13,11 @@ type CategoryCardProps = {
 };
 
 export function CategoryCard({ category, onPress, width = 152 }: CategoryCardProps) {
+  const { t } = useI18n();
+
   return (
     <Pressable
-      accessibilityLabel={`${category.name}, view products`}
+      accessibilityLabel={`${category.name}, ${t('home.viewProducts').toLocaleLowerCase()}`}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [styles.card, { width }, pressed && styles.pressed]}>
@@ -37,7 +40,7 @@ export function CategoryCard({ category, onPress, width = 152 }: CategoryCardPro
       <View style={styles.copy}>
         <Text numberOfLines={2} style={styles.name}>{category.name}</Text>
         <View style={styles.viewRow}>
-          <Text style={styles.viewText}>View products</Text>
+          <Text style={styles.viewText}>{t('home.viewProducts')}</Text>
           <Ionicons color={colors.primaryDark} name="arrow-forward" size={14} />
         </View>
       </View>

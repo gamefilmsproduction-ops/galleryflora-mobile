@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { colors, layout, radius, spacing, typography } from '@/src/constants/theme';
+import { useI18n } from '@/src/i18n';
 
 const heroImage = require('../../assets/images/galleryflora-home-hero.jpg');
 const heroContrastOverlay = {
@@ -261,6 +262,7 @@ function AnimatedCta({
 
 export function HeroBanner({ isWide, onBecomeSupplier, onFindFlowers }: HeroBannerProps) {
   const { width } = useWindowDimensions();
+  const { t } = useI18n();
   const reduceMotion = useReducedMotion();
   const isCompact = width < 350;
   const [opacity] = useState(() => new Animated.Value(0));
@@ -320,13 +322,13 @@ export function HeroBanner({ isWide, onBecomeSupplier, onFindFlowers }: HeroBann
       <View style={[styles.copy, isCompact && styles.copyCompact, isWide && styles.copyWide]}>
         <View>
           <Text style={[styles.title, isCompact && styles.titleCompact, isWide && styles.titleWide]}>
-            INTERNATIONAL
+            {t('home.heroInternational')}
           </Text>
           <Text style={[styles.title, styles.titleAccent, isCompact && styles.titleCompact, isWide && styles.titleWide]}>
-            MARKETPLACE
+            {t('home.heroMarketplace')}
           </Text>
           <Text style={[styles.title, isCompact && styles.titleCompact, isWide && styles.titleWide]}>
-            FLOWER SUPPLIERS
+            {t('home.heroSuppliers')}
           </Text>
         </View>
 
@@ -336,7 +338,7 @@ export function HeroBanner({ isWide, onBecomeSupplier, onFindFlowers }: HeroBann
             glowColor="rgba(16, 184, 102, 0.58)"
             glowShadow="0 0 18px rgba(16, 184, 102, 0.58)"
             isStacked={isCompact}
-            label="Find flowers"
+            label={t('home.findFlowers')}
             onPress={onFindFlowers}
             pulseDelayMs={0}
             reduceMotion={reduceMotion === true}
@@ -346,7 +348,7 @@ export function HeroBanner({ isWide, onBecomeSupplier, onFindFlowers }: HeroBann
             glowColor="rgba(255, 116, 107, 0.55)"
             glowShadow="0 0 18px rgba(255, 116, 107, 0.55)"
             isStacked={isCompact}
-            label="Become a supplier"
+            label={t('home.becomeSupplier')}
             onPress={onBecomeSupplier}
             pulseDelayMs={600}
             reduceMotion={reduceMotion === true}

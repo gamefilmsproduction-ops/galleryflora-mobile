@@ -3,27 +3,29 @@ import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { colors, radius, spacing, typography } from '@/src/constants/theme';
+import { useI18n, type TranslationKey } from '@/src/i18n';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-const advantages: { title: string; description: string; icon: IconName }[] = [
-  { title: 'Verified suppliers', description: 'Trusted growers and exporters', icon: 'shield-checkmark-outline' },
-  { title: 'Wholesale pricing', description: 'Transparent B2B offers', icon: 'pricetag-outline' },
-  { title: 'International delivery', description: 'Temperature-aware logistics', icon: 'airplane-outline' },
-  { title: 'Secure transactions', description: 'Protected order process', icon: 'lock-closed-outline' },
+const advantages: { titleKey: TranslationKey; descriptionKey: TranslationKey; icon: IconName }[] = [
+  { titleKey: 'home.verifiedSuppliers', descriptionKey: 'home.trustedGrowers', icon: 'shield-checkmark-outline' },
+  { titleKey: 'home.wholesalePricing', descriptionKey: 'home.transparentOffers', icon: 'pricetag-outline' },
+  { titleKey: 'home.internationalDelivery', descriptionKey: 'home.temperatureLogistics', icon: 'airplane-outline' },
+  { titleKey: 'home.secureTransactions', descriptionKey: 'home.protectedOrders', icon: 'lock-closed-outline' },
 ];
 
 export function AdvantageGrid() {
+  const { t } = useI18n();
   return (
     <View style={styles.grid}>
       {advantages.map((item) => (
-        <View key={item.title} style={styles.card}>
+        <View key={item.titleKey} style={styles.card}>
           <View style={styles.iconWrap}>
             <Ionicons color={colors.primaryDark} name={item.icon} size={22} />
           </View>
           <View style={styles.copy}>
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.description}>{item.description}</Text>
+            <Text style={styles.title}>{t(item.titleKey)}</Text>
+            <Text style={styles.description}>{t(item.descriptionKey)}</Text>
           </View>
         </View>
       ))}

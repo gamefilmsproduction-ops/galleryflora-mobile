@@ -16,6 +16,7 @@ import { SectionHeader } from '@/src/components/SectionHeader';
 import { routes } from '@/src/constants/routes';
 import { breakpoints, colors, layout, radius, spacing } from '@/src/constants/theme';
 import { useHomeData } from '@/src/hooks/useHomeData';
+import { useI18n } from '@/src/i18n';
 import type { AppCategory } from '@/src/types/models';
 
 const popularCategoryIdentifiers = [
@@ -39,6 +40,7 @@ function resolvePopularCategories(categories: AppCategory[]): AppCategory[] {
 
 export function HomeMarketplace() {
   const { width } = useWindowDimensions();
+  const { t } = useI18n();
   const { categories, message, products, retry, status } = useHomeData();
   const isWide = width >= breakpoints.tablet;
   const contentWidth = Math.min(width, layout.maxContentWidth) - layout.screenGutter * 2;
@@ -66,7 +68,7 @@ export function HomeMarketplace() {
       <AppHeader />
       <SearchBar
         onPress={() => router.push(routes.search)}
-        placeholder="Search flowers, suppliers or varieties"
+        placeholder={t('search.placeholder')}
       />
 
       {status === 'loading' ? (
@@ -80,11 +82,11 @@ export function HomeMarketplace() {
 
       {status === 'empty' ? (
         <EmptyState
-          actionLabel="Reload marketplace"
-          description="The Store API returned no categories or products."
+          actionLabel={t('common.reload')}
+          description={t('common.apiUnavailable')}
           icon="flower-outline"
           onAction={retry}
-          title="Marketplace is updating"
+          title={t('common.error')}
         />
       ) : null}
 
@@ -107,11 +109,11 @@ export function HomeMarketplace() {
 
           <View style={styles.section}>
             <SectionHeader
-              actionLabel="All categories"
+              actionLabel={t('home.allCategories')}
               actionVariant="outline"
               onAction={() => router.push(routes.catalog)}
-              subtitle="Browse the current GalleryFlora assortment"
-              title="Popular categories"
+            subtitle={t('home.browseAssortment')}
+            title={t('home.popularCategories')}
             />
             <PopularCategoriesCarousel
               cardWidth={categoryCardWidth}
@@ -130,8 +132,8 @@ export function HomeMarketplace() {
 
           <View style={styles.sectionLast}>
             <SectionHeader
-              subtitle="Professional sourcing from discovery to delivery"
-              title="Built for flower businesses"
+              subtitle={t('home.sourcingSubtitle')}
+              title={t('home.builtForBusinesses')}
             />
             <AdvantageGrid />
           </View>

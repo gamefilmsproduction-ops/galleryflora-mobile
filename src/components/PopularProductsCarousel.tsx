@@ -13,6 +13,7 @@ import { ProductCard } from '@/src/components/ProductCard';
 import { SectionHeader } from '@/src/components/SectionHeader';
 import { colors, layout, radius, spacing } from '@/src/constants/theme';
 import type { AppProduct } from '@/src/types/models';
+import { useI18n } from '@/src/i18n';
 
 type PopularProductsCarouselProps = {
   products: AppProduct[];
@@ -24,6 +25,7 @@ const AUTOPLAY_INTERVAL_MS = 4500;
 const ITEM_GAP = spacing.md;
 
 export function PopularProductsCarousel({ onViewAll, products, viewportWidth }: PopularProductsCarouselProps) {
+  const { t } = useI18n();
   const listRef = useRef<FlatList<AppProduct>>(null);
   const activeIndexRef = useRef(0);
   const dragStartOffsetRef = useRef(0);
@@ -37,7 +39,7 @@ export function PopularProductsCarousel({ onViewAll, products, viewportWidth }: 
   const isPhone = viewportWidth < 720;
 
   const cardWidth = useMemo(() => {
-    if (isPhone) return Math.min(390, Math.max(280, viewportWidth - 12));
+    if (isPhone) return Math.floor((viewportWidth - ITEM_GAP) / 2);
     const itemsPerView = viewportWidth >= 1040 ? 3 : 2;
     return (viewportWidth - ITEM_GAP * (itemsPerView - 1)) / itemsPerView;
   }, [isPhone, viewportWidth]);
@@ -86,16 +88,16 @@ export function PopularProductsCarousel({ onViewAll, products, viewportWidth }: 
   const arrows = (
     <View accessibilityRole="toolbar" style={styles.arrows}>
       <Pressable
-        accessibilityHint="Shows the previous popular product"
-        accessibilityLabel="Previous popular product"
+        accessibilityHint={t('home.popularProducts')}
+        accessibilityLabel={`${t('home.popularProducts')} ${t('nav.previous')}`}
         accessibilityRole="button"
         onPress={() => scrollToProduct(activeIndexRef.current - 1)}
         style={({ pressed }) => [styles.arrow, isPhone && styles.arrowCompact, pressed && styles.pressed]}>
         <Ionicons color={colors.text} name="chevron-back" size={isPhone ? 18 : 20} />
       </Pressable>
       <Pressable
-        accessibilityHint="Shows the next popular product"
-        accessibilityLabel="Next popular product"
+        accessibilityHint={t('home.popularProducts')}
+        accessibilityLabel={`${t('home.popularProducts')} ${t('nav.next')}`}
         accessibilityRole="button"
         onPress={() => scrollToProduct(activeIndexRef.current + 1)}
         style={({ pressed }) => [styles.arrow, isPhone && styles.arrowCompact, pressed && styles.pressed]}>
@@ -108,10 +110,10 @@ export function PopularProductsCarousel({ onViewAll, products, viewportWidth }: 
     <View>
       <SectionHeader
         accessory={arrows}
-        actionLabel="View all"
+        actionLabel={t('home.viewAll')}
         onAction={onViewAll}
-        subtitle="Fresh offers from the GalleryFlora catalog"
-        title="Popular products"
+        subtitle={t('catalog.subtitle')}
+        title={t('home.popularProducts')}
       />
       <View
         onPointerCancel={() => {

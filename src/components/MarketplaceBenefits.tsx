@@ -14,20 +14,21 @@ import {
 } from 'react-native';
 
 import { breakpoints, colors, radius, spacing, typography } from '@/src/constants/theme';
+import { useI18n, type TranslationKey } from '@/src/i18n';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
 type Benefit = {
   icon: IconName;
-  label: string;
+  labelKey: TranslationKey;
   value: string;
 };
 
 const benefits: Benefit[] = [
-  { icon: 'git-network-outline', label: 'suppliers', value: '127+' },
-  { icon: 'cube-outline', label: 'products', value: '68 000+' },
-  { icon: 'globe-outline', label: 'countries', value: '14' },
-  { icon: 'calendar-number-outline', label: 'orders per month', value: '1 200+' },
+  { icon: 'git-network-outline', labelKey: 'home.suppliers', value: '127+' },
+  { icon: 'cube-outline', labelKey: 'home.products', value: '68 000+' },
+  { icon: 'globe-outline', labelKey: 'home.countries', value: '14' },
+  { icon: 'calendar-number-outline', labelKey: 'home.ordersPerMonth', value: '1 200+' },
 ];
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
@@ -73,10 +74,11 @@ function useReducedMotion() {
   return reduceMotion;
 }
 
-function BenefitItem({ benefit, index, isWide, reduceMotion }: {
+function BenefitItem({ benefit, index, isWide, reduceMotion, label }: {
   benefit: Benefit;
   index: number;
   isWide: boolean;
+  label: string;
   reduceMotion: boolean;
 }) {
   const [iconMotion] = useState(() => new Animated.Value(0));
@@ -115,7 +117,7 @@ function BenefitItem({ benefit, index, isWide, reduceMotion }: {
 
   return (
     <View
-      accessibilityLabel={`${benefit.value} ${benefit.label}`}
+      accessibilityLabel={`${benefit.value} ${label}`}
       style={[
         styles.item,
         isWide ? styles.itemWide : styles.itemMobile,
@@ -129,7 +131,7 @@ function BenefitItem({ benefit, index, isWide, reduceMotion }: {
       </Animated.View>
       <View style={styles.copy}>
         <Text numberOfLines={1} style={styles.value}>{benefit.value}</Text>
-        <Text numberOfLines={2} style={styles.label}>{benefit.label}</Text>
+        <Text numberOfLines={2} style={styles.label}>{label}</Text>
       </View>
     </View>
   );
@@ -137,21 +139,22 @@ function BenefitItem({ benefit, index, isWide, reduceMotion }: {
 
 export function MarketplaceBenefits() {
   const { width } = useWindowDimensions();
+  const { t } = useI18n();
   const reduceMotion = useReducedMotion();
   const isWide = width >= breakpoints.tablet;
 
   return (
-    <View accessibilityLabel="GalleryFlora marketplace overview" style={styles.section}>
+    <View accessibilityLabel={t('home.marketplaceAtGlance')} style={styles.section}>
       <View style={styles.headingRow}>
         <View style={styles.headingCopy}>
-          <Text style={styles.eyebrow}>GALLERYFLORA NETWORK</Text>
-          <Text style={styles.heading}>Marketplace at a glance</Text>
+          <Text style={styles.eyebrow}>{t('home.network')}</Text>
+          <Text style={styles.heading}>{t('home.marketplaceAtGlance')}</Text>
         </View>
         <View style={styles.headingMark} />
       </View>
 
       <View
-        accessibilityLabel="GalleryFlora marketplace statistics"
+        accessibilityLabel={t('home.marketplaceAtGlance')}
         style={[styles.statsContainer, isWide && styles.statsContainerWide]}>
         <View style={styles.containerGlow} />
         {benefits.map((benefit, index) => (
@@ -159,7 +162,8 @@ export function MarketplaceBenefits() {
             benefit={benefit}
             index={index}
             isWide={isWide}
-            key={benefit.label}
+            key={benefit.labelKey}
+            label={t(benefit.labelKey)}
             reduceMotion={reduceMotion}
           />
         ))}
