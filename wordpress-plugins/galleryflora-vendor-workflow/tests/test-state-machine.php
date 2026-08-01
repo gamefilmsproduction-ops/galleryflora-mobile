@@ -68,26 +68,45 @@ $fail( GFVW_Response_Normalizer::next_state( 'new', 'unknown_action' ) === null,
 $fail( GFVW_Response_Normalizer::next_state( 'unknown', 'accept' ) === null, 'unknown state rejected' );
 $fail( GFVW_Response_Normalizer::normalize_state( 'completed' ) === 'unknown', 'unsupported stored state is safe' );
 
-$history = array();
-for ( $index = 1; $index <= 55; $index++ ) {
-	$history = GFVW_Order_Service::append_audit_entry( $history, array(
-		'vendor_user_id' => 100001,
+$event = static function ( $index ) {
+	return array(
+		'vendor_user_id' => 100000 + $index,
 		'action' => 'accept',
 		'previous_state' => 'new',
 		'new_state' => 'accepted',
-		'timestamp' => '2026-01-01T00:00:00+00:00',
-	) );
+		'timestamp' => sprintf( '2026-01-01T00:%02d:00+00:00', $index ),
+	);
+};
+
+$history = array();
+for ( $index = 1; $index <= 49; $index++ ) {
+	$history = GFVW_Order_Service::append_audit_entry( $history, $event( $index ) );
 }
-$fail( count( $history ) === 50, 'audit history is capped at 50 entries' );
-$fail( $history[0]['vendor_user_id'] === 100001 && $history[49]['new_state'] === 'accepted', 'audit entries are sanitized' );
-$duplicate = GFVW_Order_Service::append_audit_entry( $history, array(
-	'vendor_user_id' => 100001,
-	'action' => 'accept',
-	'previous_state' => 'new',
-	'new_state' => 'accepted',
-	'timestamp' => '2026-01-02T00:00:00+00:00',
-) );
+$history = GFVW_Order_Service::append_audit_entry( $history, $event( 50 ) );
+$fail( count( $history ) === 50, '49 entries plus one new event remains 50' );
+$fail( $history[0]['vendor_user_id'] === 100001 && $history[49]['vendor_user_id'] === 100050, '50-entry chronological bounds are preserved' );
+
+$history = array();
+for ( $index = 1; $index <= 50; $index++ ) {
+	$history = GFVW_Order_Service::append_audit_entry( $history, $event( $index ) );
+}
+$history = GFVW_Order_Service::append_audit_entry( $history, $event( 51 ) );
+$fail( count( $history ) === 50, '50 entries plus one new event remains 50' );
+$fail( $history[0]['vendor_user_id'] === 100002 && $history[49]['vendor_user_id'] === 100051, 'oldest event is removed after overflow' );
+
+$history = array();
+for ( $index = 1; $index <= 55; $index++ ) {
+	$history = GFVW_Order_Service::append_audit_entry( $history, $event( $index ) );
+}
+$fail( count( $history ) === GFVW_Order_Service::MAX_AUDIT_ENTRIES, 'audit history is capped at exactly 50 entries' );
+$fail( $history[0]['vendor_user_id'] === 100006 && $history[49]['vendor_user_id'] === 100055, 'pre-existing overflow retains newest 50 events' );
+$fail( $history[0]['timestamp'] < $history[49]['timestamp'], 'audit chronological order is preserved' );
+$fail( $history[49]['new_state'] === 'accepted', 'newest event remains last' );
+$duplicate = GFVW_Order_Service::append_audit_entry( $history, $event( 55 ) );
 $fail( count( $duplicate ) === count( $history ), 'duplicate audit transition is suppressed' );
+$fail( GFVW_Order_Service::MAX_AUDIT_ENTRIES === 50, 'audit history limit is exactly 50' );
+$fail( GFVW_Response_Normalizer::next_state( 'new', 'mark_ready' ) === null && count( $history ) === 50, 'invalid transition does not alter history' );
+$fail( $history[0]['vendor_user_id'] === 100006 && $history[49]['vendor_user_id'] === 100055, 'audit entries are sanitized and bounded' );
 
 $normalized = GFVW_Response_Normalizer::normalize_order( new GFVW_Test_Order(), 'accepted' );
 $fail( array_keys( $normalized ) === array( 'id', 'number', 'date', 'woo_status', 'fulfillment_state', 'allowed_next_action', 'currency', 'vendor_total', 'line_items' ), 'normalized order fields are allowlisted' );
