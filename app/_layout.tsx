@@ -1,5 +1,7 @@
 import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState, type ReactNode } from 'react';
+import { View } from 'react-native';
 
 import { colors, fontFamily } from '@/src/constants/theme';
 import { AuthProvider } from '@/src/context/AuthContext';
@@ -26,6 +28,18 @@ export { ErrorBoundary } from 'expo-router';
 export const unstable_settings = {
   initialRouteName: '(tabs)',
 };
+
+function HydrationGate({ children }: { children: ReactNode }) {
+  const [isClient, setIsClient] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsClient(true), 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (!isClient) return <View style={{ backgroundColor: colors.background, flex: 1 }} />;
+  return children;
+}
 
 function RootContent() {
   const { t } = useI18n();
@@ -59,5 +73,5 @@ function RootContent() {
 }
 
 export default function RootLayout() {
-  return <LanguageProvider><RootContent /></LanguageProvider>;
+  return <HydrationGate><LanguageProvider><RootContent /></LanguageProvider></HydrationGate>;
 }
