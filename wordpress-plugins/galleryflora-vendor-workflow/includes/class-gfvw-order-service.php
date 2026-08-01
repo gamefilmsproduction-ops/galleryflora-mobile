@@ -1,0 +1,220 @@
+<?php
+
+namespace GFVW;
+
+defined( 'ABSPATH' ) || exit;
+
+final class GFVW_Order_Service {
+	const FULFILLMENT_META = '_gfvw_fulfillment_state';
+	const AUDIT_META = '_gfvw_fulfillment_audit';
+	const MAX_AUDIT_ENTRIES = 50;
+
+	public function dependencies_available() {
+		return function_exists( 'wc_get_order' )
+			&& $this->find_function( array( 'dokan_get_seller_id_by_order', 'dokan_get_vendor_id_by_order', 'dokan_get_seller_id_by_suborder', 'dokan_get_vendor_id_by_suborder' ) )
+			&& $this->find_function( array( 'dokan_is_user_seller', 'dokan_is_seller' ) );
+	}
+
+	public function is_vendor_user( $user_id ) {
+		$function = $this->find_function( array( 'dokan_is_user_seller', 'dokan_is_seller' ) );
+		if ( ! $function ) {
+			return false;
+		}
+		try {
+			return (bool) call_user_func( $function, absint( $user_id ) );
+		} catch ( \Throwable $error ) {
+			return false;
+		}
+	}
+
+	/**
+	 * @return \WP_Error|array{orders:array,total:int,total_pages:int}
+	 */
+	public function list_orders( $vendor_id, $page, $per_page ) {
+		$helper = $this->find_function( array( 'dokan_get_seller_orders', 'dokan_get_vendor_orders' ) );
+		if ( ! $helper ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_dependencies_unavailable', 'Vendor order service is unavailable.', 503 );
+		}
+
+		try {
+			$result = call_user_func( $helper, absint( $vendor_id ), array(
+				'paged' => max( 1, (int) $page ),
+				'posts_per_page' => max( 1, (int) $per_page ),
+			) );
+		} catch ( \Throwable $error ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_internal_error', 'Vendor orders could not be loaded.', 500 );
+		}
+
+		$items = array();
+		$total = 0;
+		$total_pages = 0;
+		if ( $result instanceof \WP_Query ) {
+			$total = (int) $result->found_posts;
+			$total_pages = (int) $result->max_num_pages;
+			$values = $result->posts;
+		} elseif ( is_array( $result ) ) {
+			$values = $result;
+		} else {
+			$values = array();
+		}
+
+		foreach ( $values as $value ) {
+			$order_id = is_object( $value ) && method_exists( $value, 'get_id' ) ? absint( $value->get_id() ) : absint( $value );
+			if ( ! $order_id ) {
+				continue;
+			}
+			$order = $this->owned_order( $order_id, $vendor_id );
+			if ( is_wp_error( $order ) ) {
+				continue;
+			}
+			$items[] = GFVW_Response_Normalizer::normalize_order( $order, $this->read_state( $order ) );
+		}
+
+		if ( ! $total ) {
+			$total = count( $items );
+		}
+		if ( ! $total_pages ) {
+			$total_pages = $total ? (int) ceil( $total / max( 1, (int) $per_page ) ) : 0;
+		}
+		return array( 'orders' => $items, 'total' => $total, 'total_pages' => $total_pages );
+	}
+
+	/**
+	 * @return \WP_Error|object
+	 */
+	public function owned_order( $order_id, $vendor_id ) {
+		$order_id = absint( $order_id );
+		if ( $order_id < 1 ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_order_id', 'Invalid order ID.', 400 );
+		}
+		$order = wc_get_order( $order_id );
+		if ( ! $order || ! is_object( $order ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
+		}
+		$parent_id = method_exists( $order, 'get_parent_id' ) ? absint( $order->get_parent_id() ) : 0;
+		if ( $parent_id < 1 ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
+		}
+		if ( ! $this->verify_optional_suborder_helper( $order_id ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
+		}
+
+		$resolved_vendor = $this->resolve_vendor_id( $order_id );
+		if ( ! $resolved_vendor || $resolved_vendor !== absint( $vendor_id ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
+		}
+		if ( ! $this->verify_optional_seller_order_helper( $resolved_vendor, $order_id ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
+		}
+		return $order;
+	}
+
+	/**
+	 * @return \WP_Error|array<string,mixed>
+	 */
+	public function transition( $order_id, $vendor_id, $action ) {
+		$order = $this->owned_order( $order_id, $vendor_id );
+		if ( is_wp_error( $order ) ) {
+			return $order;
+		}
+		$current = $this->read_state( $order );
+		$next = GFVW_Response_Normalizer::next_state( $current, $action );
+		if ( ! $next ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_transition', 'This fulfillment transition is not available.', 409 );
+		}
+
+		// Reload immediately before saving so stale actions cannot skip a transition.
+		$latest = $this->owned_order( $order_id, $vendor_id );
+		if ( is_wp_error( $latest ) ) {
+			return $latest;
+		}
+		if ( $this->read_state( $latest ) !== $current ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_transition', 'This fulfillment transition is stale.', 409 );
+		}
+
+		$audit = self::append_audit_entry( $latest->get_meta( self::AUDIT_META, true ), array(
+			'vendor_user_id' => absint( $vendor_id ),
+			'action' => sanitize_key( $action ),
+			'previous_state' => $current,
+			'new_state' => $next,
+			'timestamp' => gmdate( 'c' ),
+		) );
+		$latest->update_meta_data( self::FULFILLMENT_META, $next );
+		$latest->update_meta_data( self::AUDIT_META, $audit );
+		$latest->save();
+		return GFVW_Response_Normalizer::normalize_order( $latest, $next );
+	}
+
+	public function read_state( $order ) {
+		$value = method_exists( $order, 'get_meta' ) ? $order->get_meta( self::FULFILLMENT_META, true ) : '';
+		return GFVW_Response_Normalizer::normalize_state( $value ?: GFVW_Response_Normalizer::STATE_NEW );
+	}
+
+	/**
+	 * Pure, bounded audit append helper used by production code and tests.
+	 *
+	 * @param mixed $history Existing history.
+	 * @param array<string,mixed> $event Event data.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public static function append_audit_entry( $history, array $event ) {
+		$history = is_array( $history ) ? array_values( $history ) : array();
+		$safe = array(
+			'vendor_user_id' => absint( $event['vendor_user_id'] ?? 0 ),
+			'action' => sanitize_key( $event['action'] ?? '' ),
+			'previous_state' => GFVW_Response_Normalizer::normalize_state( $event['previous_state'] ?? '' ),
+			'new_state' => GFVW_Response_Normalizer::normalize_state( $event['new_state'] ?? '' ),
+			'timestamp' => sanitize_text_field( $event['timestamp'] ?? '' ),
+		);
+		$history[] = $safe;
+		return array_slice( $history, -self::MAX_AUDIT_ENTRIES );
+	}
+
+	private function resolve_vendor_id( $order_id ) {
+		$function = $this->find_function( array( 'dokan_get_seller_id_by_order', 'dokan_get_vendor_id_by_order', 'dokan_get_seller_id_by_suborder', 'dokan_get_vendor_id_by_suborder' ) );
+		if ( ! $function ) {
+			return 0;
+		}
+		try {
+			$value = call_user_func( $function, absint( $order_id ) );
+			return is_numeric( $value ) ? absint( $value ) : 0;
+		} catch ( \Throwable $error ) {
+			return 0;
+		}
+	}
+
+	private function verify_optional_seller_order_helper( $vendor_id, $order_id ) {
+		$function = $this->find_function( array( 'dokan_is_seller_has_order', 'dokan_seller_has_order', 'dokan_is_seller_order' ) );
+		if ( ! $function ) {
+			return true;
+		}
+		try {
+			$reflection = new \ReflectionFunction( $function );
+			$args = $reflection->getNumberOfParameters() > 1 ? array( absint( $vendor_id ), absint( $order_id ) ) : array( absint( $order_id ) );
+			return (bool) call_user_func_array( $function, $args );
+		} catch ( \Throwable $error ) {
+			return false;
+		}
+	}
+
+	private function verify_optional_suborder_helper( $order_id ) {
+		$function = $this->find_function( array( 'dokan_is_sub_order', 'dokan_is_suborder', 'dokan_is_order_suborder' ) );
+		if ( ! $function ) {
+			return true;
+		}
+		try {
+			return (bool) call_user_func( $function, absint( $order_id ) );
+		} catch ( \Throwable $error ) {
+			return false;
+		}
+	}
+
+	private function find_function( array $candidates ) {
+		foreach ( $candidates as $candidate ) {
+			if ( function_exists( $candidate ) ) {
+				return $candidate;
+			}
+		}
+		return null;
+	}
+}
