@@ -48,8 +48,7 @@ function RootContent() {
               <Stack.Screen name="cart" options={{ title: t('nav.cart') }} />
               <Stack.Screen name="search" options={{ title: t('nav.search') }} />
               <Stack.Screen name="product/[id]" options={{ title: t('nav.product') }} />
-              <Stack.Screen name="login" options={{ title: 'Sign in' }} />
-              <Stack.Screen name="account" options={{ title: 'Account' }} />
+              <Stack.Screen name="login" options={{ headerShown: false }} />
               <Stack.Screen name="+not-found" options={{ title: t('nav.notFound') }} />
             </Stack>
           </ThemeProvider>
