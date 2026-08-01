@@ -11,12 +11,19 @@ type AddCartItemOptions = {
   selectedAttributes?: Record<string, string>;
 };
 
+export type CartAddFeedback = {
+  id: string;
+  imageUrl: string | null;
+};
+
 type CartContextValue = {
+  addFeedback: CartAddFeedback | null;
   items: CartItem[];
   itemCount: number;
   subtotal: number;
   isHydrated: boolean;
   addProduct: (product: AppProduct, options?: AddCartItemOptions) => void;
+  clearAddFeedback: () => void;
   clearCart: () => void;
   decreaseQuantity: (key: string) => void;
   increaseQuantity: (key: string) => void;
@@ -86,10 +93,12 @@ function createLineKey(productId: number, variationId: number | null, attributes
 }
 
 export function CartProvider({ children }: PropsWithChildren) {
+  const [addFeedback, setAddFeedback] = useState<CartAddFeedback | null>(null);
   const [items, setItems] = useState<CartItem[]>([]);
   const [isHydrated, setIsHydrated] = useState(false);
   const lastSerializedRef = useRef('');
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const feedbackSequenceRef = useRef(0);
 
   useEffect(() => {
     let isActive = true;
@@ -139,6 +148,10 @@ export function CartProvider({ children }: PropsWithChildren) {
       isInStock: options.variation?.isInStock ?? product.isInStock,
       isPurchasable: options.variation?.isPurchasable ?? product.isPurchasable,
     };
+    setAddFeedback({
+      id: `${Date.now()}-${feedbackSequenceRef.current++}`,
+      imageUrl: line.image?.thumbnailUrl ?? line.image?.url ?? null,
+    });
     setItems((current) => {
       const existing = current.find((item) => item.key === key);
       return existing
@@ -147,6 +160,7 @@ export function CartProvider({ children }: PropsWithChildren) {
     });
   }, []);
 
+  const clearAddFeedback = useCallback(() => setAddFeedback(null), []);
   const setQuantity = useCallback((key: string, quantity: number) => {
     const safeQuantity = Math.max(1, Math.floor(quantity));
     setItems((current) => current.map((item) => item.key === key ? { ...item, quantity: safeQuantity } : item));
@@ -162,7 +176,9 @@ export function CartProvider({ children }: PropsWithChildren) {
   const itemCount = useMemo(() => items.reduce((total, item) => total + item.quantity, 0), [items]);
   const subtotal = useMemo(() => items.reduce((total, item) => total + item.unitPrice.amount * item.quantity, 0), [items]);
   const value = useMemo<CartContextValue>(() => ({
+    addFeedback,
     addProduct,
+    clearAddFeedback,
     clearCart,
     decreaseQuantity,
     increaseQuantity,
@@ -172,7 +188,7 @@ export function CartProvider({ children }: PropsWithChildren) {
     removeItem,
     setQuantity,
     subtotal,
-  }), [addProduct, clearCart, decreaseQuantity, increaseQuantity, isHydrated, itemCount, items, removeItem, setQuantity, subtotal]);
+  }), [addFeedback, addProduct, clearAddFeedback, clearCart, decreaseQuantity, increaseQuantity, isHydrated, itemCount, items, removeItem, setQuantity, subtotal]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

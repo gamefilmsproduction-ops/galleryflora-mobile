@@ -10,9 +10,11 @@ import { routes } from '@/src/constants/routes';
 import { colors, layout, radius, shadows, spacing, typography } from '@/src/constants/theme';
 import { useCart } from '@/src/context/CartContext';
 import type { CartItem } from '@/src/types/models';
+import { useI18n } from '@/src/i18n';
 
 function CartLine({ item }: { item: CartItem }) {
   const { decreaseQuantity, increaseQuantity, removeItem } = useCart();
+  const { t } = useI18n();
   const attributes = Object.values(item.selectedAttributes).filter(Boolean);
   const lineMoney = { ...item.unitPrice, amount: item.unitPrice.amount * item.quantity, range: null };
 
@@ -36,18 +38,18 @@ function CartLine({ item }: { item: CartItem }) {
       </Pressable>
 
       <View style={styles.lineActions}>
-        <View accessibilityLabel={`Quantity for ${item.productName}`} style={styles.stepper}>
+        <View accessibilityLabel={`${t('product.quantity')}: ${item.productName}`} style={styles.stepper}>
           <Pressable
-            accessibilityLabel={`Decrease ${item.productName} quantity`}
+            accessibilityLabel={`${t('product.decrease')} ${item.productName}`}
             accessibilityRole="button"
             disabled={item.quantity <= 1}
             onPress={() => decreaseQuantity(item.key)}
             style={({ pressed }) => [styles.stepButton, item.quantity <= 1 && styles.disabledStep, pressed && styles.pressed]}>
             <Ionicons color={colors.text} name="remove" size={18} />
           </Pressable>
-          <Text accessibilityLabel={`${item.quantity} units`} style={styles.quantity}>{item.quantity}</Text>
+          <Text accessibilityLabel={`${item.quantity} ${t('product.quantity').toLocaleLowerCase()}`} style={styles.quantity}>{item.quantity}</Text>
           <Pressable
-            accessibilityLabel={`Increase ${item.productName} quantity`}
+            accessibilityLabel={`${t('product.increase')} ${item.productName}`}
             accessibilityRole="button"
             onPress={() => increaseQuantity(item.key)}
             style={({ pressed }) => [styles.stepButton, pressed && styles.pressed]}>
@@ -56,7 +58,7 @@ function CartLine({ item }: { item: CartItem }) {
         </View>
         <Price money={lineMoney} style={styles.lineTotal} />
         <Pressable
-          accessibilityLabel={`Remove ${item.productName} from cart`}
+          accessibilityLabel={`${t('cart.clear')} ${item.productName}`}
           accessibilityRole="button"
           onPress={() => removeItem(item.key)}
           style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}>
@@ -68,16 +70,17 @@ function CartLine({ item }: { item: CartItem }) {
 }
 
 export function CartMarketplace() {
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const { clearCart, isHydrated, itemCount, items, subtotal } = useCart();
   const isWide = width >= 900;
   const subtotalMoney = items[0] ? { ...items[0].unitPrice, amount: subtotal, range: null } : null;
-  const cartSummary = `${items.length} ${items.length === 1 ? 'product' : 'products'} · ${itemCount} ${itemCount === 1 ? 'unit' : 'units'}`;
+  const cartSummary = `${items.length} ${items.length === 1 ? t('cart.product') : t('cart.products')} · ${itemCount} ${itemCount === 1 ? t('cart.unit') : t('cart.units')}`;
 
   if (!isHydrated) {
     return (
       <Screen>
-        <View accessibilityLabel="Loading cart" style={styles.loadingCard} />
+        <View accessibilityLabel={t('cart.title')} style={styles.loadingCard} />
       </Screen>
     );
   }
@@ -86,11 +89,11 @@ export function CartMarketplace() {
     return (
       <Screen>
         <EmptyState
-          actionLabel="Continue shopping"
-          description="Products you add will stay here between visits."
+          actionLabel={t('cart.continue')}
+          description={t('cart.emptyDescription')}
           icon="bag-handle-outline"
           onAction={() => router.replace(routes.catalog)}
-          title="Your cart is empty"
+          title={t('cart.emptyTitle')}
         />
       </Screen>
     );
@@ -100,12 +103,12 @@ export function CartMarketplace() {
     <Screen>
       <View style={styles.headingRow}>
         <View>
-          <Text style={styles.eyebrow}>YOUR ORDER</Text>
-          <Text style={styles.title}>Shopping cart</Text>
+          <Text style={styles.eyebrow}>{t('cart.eyebrow')}</Text>
+          <Text style={styles.title}>{t('cart.title')}</Text>
           <Text style={styles.subtitle}>{cartSummary}</Text>
         </View>
         <Pressable accessibilityRole="button" onPress={clearCart} style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}>
-          <Text style={styles.clearText}>Clear cart</Text>
+          <Text style={styles.clearText}>{t('cart.clear')}</Text>
         </Pressable>
       </View>
 
@@ -114,18 +117,18 @@ export function CartMarketplace() {
           {items.map((item) => <CartLine item={item} key={item.key} />)}
         </View>
         <View style={[styles.summary, isWide && styles.summaryWide]}>
-          <Text style={styles.summaryTitle}>Order summary</Text>
+          <Text style={styles.summaryTitle}>{t('cart.orderSummary')}</Text>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Subtotal</Text>
+            <Text style={styles.summaryLabel}>{t('cart.subtotal')}</Text>
             {subtotalMoney ? <Price money={subtotalMoney} style={styles.summaryPrice} /> : null}
           </View>
-          <Text style={styles.summaryNote}>Delivery, taxes and availability will be confirmed during checkout.</Text>
-          <View accessibilityLabel="Checkout is not available yet" accessibilityState={{ disabled: true }} style={styles.checkoutDisabled}>
+          <Text style={styles.summaryNote}>{t('cart.deliveryNote')}</Text>
+          <View accessibilityLabel={t('cart.checkout')} accessibilityState={{ disabled: true }} style={styles.checkoutDisabled}>
             <Ionicons color={colors.surface} name="lock-closed-outline" size={18} />
-            <Text style={styles.checkoutText}>Checkout coming next</Text>
+            <Text style={styles.checkoutText}>{t('cart.checkout')}</Text>
           </View>
           <Pressable accessibilityRole="button" onPress={() => router.push(routes.catalog)} style={({ pressed }) => [styles.continueButton, pressed && styles.pressed]}>
-            <Text style={styles.continueText}>Continue shopping</Text>
+            <Text style={styles.continueText}>{t('cart.continue')}</Text>
           </Pressable>
         </View>
       </View>

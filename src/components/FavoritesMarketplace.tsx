@@ -9,8 +9,10 @@ import { ProductGridSkeleton } from '@/src/components/ProductGridSkeleton';
 import { routes } from '@/src/constants/routes';
 import { colors, layout, spacing, typography } from '@/src/constants/theme';
 import { useFavoriteProducts } from '@/src/hooks/useFavoriteProducts';
+import { useI18n } from '@/src/i18n';
 
 export function FavoritesMarketplace() {
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const { message, products, retry, status } = useFavoriteProducts();
   const columns = width < 768 ? 1 : width < 1100 ? 2 : 3;
@@ -20,10 +22,10 @@ export function FavoritesMarketplace() {
   const header = (
     <View style={styles.header}>
       <AppHeader />
-      <Text style={styles.eyebrow}>YOUR COLLECTION</Text>
-      <Text style={styles.title}>Saved flowers</Text>
+      <Text style={styles.eyebrow}>{t('favorites.collection')}</Text>
+      <Text style={styles.title}>{t('nav.favorites')}</Text>
       <Text style={styles.subtitle}>
-        {products.length ? `${products.length} ${products.length === 1 ? 'product' : 'products'} saved for later.` : 'Keep promising varieties close at hand.'}
+        {products.length ? `${products.length} ${t('catalog.products')} ${t('favorites.savedForLater')}` : t('favorites.keepClose')}
       </Text>
     </View>
   );
@@ -37,11 +39,11 @@ export function FavoritesMarketplace() {
           <ErrorState message={message ?? undefined} onRetry={retry} />
         ) : (
           <EmptyState
-            actionLabel="Browse catalog"
-            description="Tap the heart on any product to save it here."
+            actionLabel={t('favorites.browseCatalog')}
+            description={t('favorites.tapHeart')}
             icon="heart-outline"
             onAction={() => router.push(routes.catalog)}
-            title="No favorites yet"
+            title={t('favorites.emptyTitle')}
           />
         )
       }

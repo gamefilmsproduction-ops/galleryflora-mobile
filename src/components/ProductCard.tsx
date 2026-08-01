@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { memo, useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -19,7 +19,8 @@ import { colors, radius, shadows, spacing, typography } from '@/src/constants/th
 import { useCart } from '@/src/context/CartContext';
 import { useFavorites } from '@/src/context/FavoritesContext';
 import { useProductSupplier } from '@/src/hooks/useProductSupplier';
-import type { AppProduct } from '@/src/types/models';
+import { useI18n } from '@/src/i18n';
+import type { AppImage, AppProduct } from '@/src/types/models';
 import { countryToFlag } from '@/src/utils/countryFlag';
 
 type ProductCardProps = {
@@ -29,6 +30,7 @@ type ProductCardProps = {
 };
 
 type StarName = 'star' | 'star-half' | 'star-outline';
+type ProductCardProduct = AppProduct & { badges?: string[] };
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 function starName(rating: number, index: number): StarName {
@@ -38,12 +40,75 @@ function starName(rating: number, index: number): StarName {
   return 'star-outline';
 }
 
+type ProductImageGalleryProps = {
+  failedImageIds: number[];
+  images: AppImage[];
+  onImageError: (imageId: number) => void;
+  productName: string;
+  reduceMotion: boolean;
+};
+
+function ProductImageGallery({ failedImageIds, images, onImageError, productName, reduceMotion }: ProductImageGalleryProps) {
+  const galleryImages = images.slice(0, 3);
+  const mainImage = galleryImages[0];
+  const secondaryImages = galleryImages.slice(1);
+
+  const renderTile = (image: AppImage | undefined, style: object, size: number) => {
+    if (!image || failedImageIds.includes(image.id)) {
+      return (
+        <View accessibilityLabel={`${productName} image unavailable`} style={[styles.galleryTile, style, styles.galleryPlaceholder]}>
+          <Ionicons color={colors.primaryDark} name="flower-outline" size={size} />
+        </View>
+      );
+    }
+
+    return (
+      <View style={[styles.galleryTile, style]}>
+        <Image
+          accessibilityLabel={image.alt || productName}
+          cachePolicy="memory-disk"
+          contentFit="cover"
+          contentPosition="center"
+          onError={() => onImageError(image.id)}
+          source={image.url}
+          style={styles.galleryImage}
+          transition={reduceMotion ? 0 : 180}
+        />
+      </View>
+    );
+  };
+
+  if (!mainImage) {
+    return (
+      <View accessibilityLabel={`${productName} image unavailable`} style={[styles.gallery, styles.galleryPlaceholder]}>
+        <Ionicons color={colors.primaryDark} name="flower-outline" size={34} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.gallery}>
+      {renderTile(mainImage, styles.galleryMain, 34)}
+      {secondaryImages.length ? (
+        <View style={styles.gallerySide}>
+          {secondaryImages.map((image, index) => (
+            <Fragment key={`product-image-${image.id || image.url || index}`}>
+              {renderTile(image, styles.gallerySecondary, 20)}
+            </Fragment>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCardProps) {
   const { addProduct } = useCart();
+  const { t } = useI18n();
   const { isFavorite, toggleFavorite } = useFavorites();
   const supplierSnapshot = useProductSupplier(product.id);
   const [justAdded, setJustAdded] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedImageIds, setFailedImageIds] = useState<number[]>([]);
   const [reduceMotion, setReduceMotion] = useState(true);
   const [hovered, setHovered] = useState(false);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,14 +117,18 @@ function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCard
   const [interactionScale] = useState(() => new Animated.Value(1));
   const [heartScale] = useState(() => new Animated.Value(1));
   const saved = isFavorite(product.id);
-  const image = product.images[0];
   const isNarrow = width < 220;
   const compact = width < 330;
   const cardHeight = isNarrow ? 420 : width < 620 ? 244 : 252;
   const imageWidth = isNarrow ? width : Math.min(190, Math.round(width * (compact ? 0.4 : 0.42)));
   const imageHeight = isNarrow ? Math.min(180, Math.max(156, Math.round(width * 1.04))) : undefined;
   const supplier = supplierSnapshot.supplier;
+  const customBadge = (product as ProductCardProduct).badges?.find((badge) => badge.trim())?.trim();
+  const badgeLabel = customBadge || (product.price.saleAmount !== null && product.price.saleAmount < product.price.regularAmount ? 'Sale' : null);
   const openProduct = () => router.push(routes.product(product.id));
+  const handleImageError = (imageId: number) => {
+    setFailedImageIds((current) => current.includes(imageId) ? current : [...current, imageId]);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -185,29 +254,23 @@ function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCard
           onPressIn={() => animateScale(0.985)}
           onPressOut={() => animateScale(1)}
           style={[styles.imageWrap, isNarrow ? { height: imageHeight, width: '100%' } : { width: imageWidth }]}>
-          {image && !imageFailed ? (
-            <View style={styles.imageAnimated}>
-              <Image
-                accessibilityLabel={image.alt || product.name}
-                cachePolicy="memory-disk"
-                contentFit="cover"
-                contentPosition="center"
-                onError={() => setImageFailed(true)}
-                source={image.url}
-                style={styles.image}
-                transition={reduceMotion ? 0 : 180}
-              />
+          <ProductImageGallery
+            failedImageIds={failedImageIds}
+            images={product.images}
+            onImageError={handleImageError}
+            productName={product.name}
+            reduceMotion={reduceMotion}
+          />
+          {badgeLabel ? (
+            <View style={styles.productBadge}>
+              <Text numberOfLines={1} style={styles.productBadgeText}>{badgeLabel}</Text>
             </View>
-          ) : (
-            <View accessibilityLabel={`${product.name} image unavailable`} style={styles.imagePlaceholder}>
-              <Ionicons color={colors.primaryDark} name="flower-outline" size={34} />
-            </View>
-          )}
+          ) : null}
         </Pressable>
 
         <View style={[styles.body, isNarrow && styles.bodyNarrow]}>
           <Pressable
-            accessibilityLabel={`${product.name}, ${product.isInStock ? 'in stock' : 'unavailable'}`}
+            accessibilityLabel={`${product.name}, ${product.isInStock ? t('product.inStock') : t('product.outOfStock')}`}
             accessibilityRole="button"
             onHoverIn={() => handleHover(true)}
             onHoverOut={() => handleHover(false)}
@@ -237,7 +300,7 @@ function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCard
           {product.stemLength ? (
             <View style={styles.metaRow}>
               <Ionicons color={colors.mutedText} name="resize-outline" size={12} />
-              <Text numberOfLines={1} style={styles.metaText}>Stem: {product.stemLength}</Text>
+              <Text numberOfLines={1} style={styles.metaText}>{t('product.stem')}: {product.stemLength}</Text>
             </View>
           ) : null}
 
@@ -245,7 +308,7 @@ function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCard
               <View style={[styles.metaRow, isNarrow && styles.metaRowNarrow]}>
                 <Ionicons color={colors.mutedText} name="cube-outline" size={12} />
                 <Text numberOfLines={isNarrow ? 2 : 1} style={styles.metaText}>
-                {[product.pack ? `Pack: ${product.pack}` : null, product.minimumOrder ? `Min: ${product.minimumOrder}` : null].filter(Boolean).join(' · ')}
+                {[product.pack ? `${t('product.pack')}: ${product.pack}` : null, product.minimumOrder ? `${t('product.min')}: ${product.minimumOrder}` : null].filter(Boolean).join(' · ')}
               </Text>
             </View>
           ) : null}
@@ -253,7 +316,7 @@ function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCard
           <View style={styles.stockRow}>
             <View style={[styles.stockDot, !product.isInStock && styles.stockDotUnavailable]} />
             <Text numberOfLines={1} style={[styles.stockText, !product.isInStock && styles.stockTextUnavailable]}>
-              Available: {product.isInStock ? 'In stock' : 'Unavailable'}
+              {t('product.available')}: {product.isInStock ? t('product.inStock') : t('product.outOfStock')}
             </Text>
           </View>
 
@@ -282,11 +345,11 @@ function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCard
                   )}
                 </View>
                 <Text ellipsizeMode="tail" numberOfLines={1} style={styles.supplierName}>{supplier.name}</Text>
-                {supplier.trusted ? <Ionicons accessibilityLabel="Trusted supplier" color={colors.primaryDark} name="shield-checkmark" size={13} /> : null}
-                {!supplier.trusted && supplier.featured ? <Ionicons accessibilityLabel="Featured supplier" color={colors.primaryDark} name="sparkles" size={13} /> : null}
+                {supplier.trusted ? <Ionicons accessibilityLabel={t('supplier.trusted')} color={colors.primaryDark} name="shield-checkmark" size={13} /> : null}
+                {!supplier.trusted && supplier.featured ? <Ionicons accessibilityLabel={t('supplier.featured')} color={colors.primaryDark} name="sparkles" size={13} /> : null}
               </Pressable>
             ) : supplierSnapshot.status === 'loading' ? (
-              <View accessibilityLabel="Loading supplier" style={styles.supplierLoading}>
+              <View accessibilityLabel={t('supplier.loading')} style={styles.supplierLoading}>
                 <View style={styles.supplierLoadingAvatar} />
                 <View style={styles.supplierLoadingLine} />
               </View>
@@ -294,7 +357,7 @@ function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCard
           </View>
 
           <Pressable
-            accessibilityLabel={product.isVariable ? `Select options for ${product.name}` : justAdded ? `${product.name} added to cart` : `Add ${product.name} to cart`}
+            accessibilityLabel={product.isVariable ? `${t('product.selectOptions')} ${product.name}` : justAdded ? `${product.name} ${t('product.addedToCart')}` : `${t('product.addToCart')} ${product.name}`}
             accessibilityRole="button"
             disabled={!product.isPurchasable || !product.isInStock}
             onPress={handleProductAction}
@@ -309,7 +372,7 @@ function ProductCardComponent({ entranceIndex = 0, product, width }: ProductCard
               size={15}
             />
             <Text numberOfLines={1} style={styles.actionText}>
-              {product.isVariable ? 'Select options' : justAdded ? 'Added' : 'Add to cart'}
+              {product.isVariable ? t('product.selectOptions') : justAdded ? t('product.addedToCart') : t('product.addToCart')}
             </Text>
           </Pressable>
         </View>
@@ -351,9 +414,16 @@ const styles = StyleSheet.create({
   productLayout: { flex: 1, flexDirection: 'row' },
   productLayoutNarrow: { flexDirection: 'column' },
   imageWrap: { backgroundColor: '#F7F3EE', height: '100%', overflow: 'hidden' },
-  imageAnimated: { height: '100%', width: '100%' },
   image: { height: '100%', width: '100%' },
-  imagePlaceholder: { alignItems: 'center', flex: 1, justifyContent: 'center' },
+  gallery: { flex: 1, flexDirection: 'row', gap: 3, minWidth: 0 },
+  galleryImage: { height: '100%', width: '100%' },
+  galleryMain: { flex: 2.15, minWidth: 0 },
+  galleryPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  gallerySecondary: { minHeight: 0 },
+  gallerySide: { flex: 1, gap: 3, minWidth: 0 },
+  galleryTile: { backgroundColor: '#F7F3EE', borderRadius: radius.sm, flex: 1, overflow: 'hidden' },
+  productBadge: { backgroundColor: colors.accent, borderRadius: radius.pill, left: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 4, position: 'absolute', top: spacing.sm },
+  productBadgeText: { ...typography.caption, color: colors.surface, fontSize: 10, fontWeight: '700', lineHeight: 12 },
   body: { flex: 1, padding: spacing.sm },
   bodyNarrow: { padding: 7 },
   name: { ...typography.label, color: colors.text, fontSize: 14, fontWeight: '600', lineHeight: 17, minHeight: 34, paddingRight: 2 },

@@ -27,12 +27,14 @@ import { useFavorites } from '@/src/context/FavoritesContext';
 import { useProduct } from '@/src/hooks/useProduct';
 import { useProductVariations } from '@/src/hooks/useProductVariations';
 import type { AppImage, AppVariationAttribute } from '@/src/types/models';
+import { useI18n } from '@/src/i18n';
 
 type ProductDetailsProps = {
   productId: number | null;
 };
 
 export function ProductDetails({ productId }: ProductDetailsProps) {
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { addProduct } = useCart();
@@ -63,15 +65,15 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
   const header = (
     <View style={styles.routeHeader}>
       <Pressable
-        accessibilityLabel="Go back"
+        accessibilityLabel={t('product.back')}
         accessibilityRole="button"
         onPress={goBack}
         style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
         <Ionicons color={colors.text} name="arrow-back" size={22} />
       </Pressable>
-      <Text numberOfLines={1} style={styles.routeTitle}>Product details</Text>
+      <Text numberOfLines={1} style={styles.routeTitle}>{t('product.details')}</Text>
       <Pressable
-        accessibilityLabel={saved ? 'Remove from favorites' : 'Add to favorites'}
+        accessibilityLabel={saved ? t('product.removeFavorite') : t('product.addFavorite')}
         accessibilityRole="button"
         disabled={!productId}
         onPress={() => { if (productId) toggleFavorite(productId); }}
@@ -111,9 +113,9 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
     return (
       <View style={styles.root}>
         {header}
-        <View accessibilityLabel="Loading product" style={styles.loading}>
+        <View accessibilityLabel={t('product.loading')} style={styles.loading}>
           <ActivityIndicator color={colors.primary} size="large" />
-          <Text style={styles.loadingText}>Loading product details…</Text>
+          <Text style={styles.loadingText}>{t('product.loading')}</Text>
         </View>
       </View>
     );
@@ -179,10 +181,10 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
   const purchasePanel = (
     <View style={[styles.purchasePanel, !isWide && styles.purchasePanelPhone]}>
       <View>
-        <Text style={styles.quantityLabel}>Quantity</Text>
+        <Text style={styles.quantityLabel}>{t('product.quantity')}</Text>
         <View style={styles.quantityControl}>
           <Pressable
-            accessibilityLabel="Decrease quantity"
+            accessibilityLabel={t('product.decrease')}
             accessibilityRole="button"
             disabled={quantity === 1}
             onPress={() => setQuantity((value) => Math.max(1, value - 1))}
@@ -191,7 +193,7 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
           </Pressable>
           <Text accessibilityLabel={`Quantity ${quantity}`} style={styles.quantityValue}>{quantity}</Text>
           <Pressable
-            accessibilityLabel="Increase quantity"
+            accessibilityLabel={t('product.increase')}
             accessibilityRole="button"
             onPress={() => setQuantity((value) => value + 1)}
             style={({ pressed }) => [styles.quantityButton, pressed && styles.pressed]}>
@@ -309,8 +311,8 @@ export function ProductDetails({ productId }: ProductDetailsProps) {
         </View>
 
         <View style={styles.descriptionCard}>
-          <Text style={styles.sectionTitle}>About this product</Text>
-          <Text style={styles.description}>{description || 'GalleryFlora has not provided an extended description for this product yet.'}</Text>
+          <Text style={styles.sectionTitle}>{t('product.about')}</Text>
+          <Text style={styles.description}>{description || t('common.noResults')}</Text>
         </View>
       </ScrollView>
       {!isWide ? (

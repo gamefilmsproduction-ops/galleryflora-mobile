@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, layout, radius, spacing, typography } from '@/src/constants/theme';
 import type { AppVariation, AppVariationAttribute } from '@/src/types/models';
+import { useI18n } from '@/src/i18n';
 
 type VariationSelectorProps = {
   attributes: AppVariationAttribute[];
@@ -27,11 +28,12 @@ export function VariationSelector({
   status,
   variations,
 }: VariationSelectorProps) {
+  const { t } = useI18n();
   if (status === 'loading') {
     return (
-      <View accessibilityLabel="Loading product options" style={styles.loadingRow}>
+      <View accessibilityLabel={t('product.selectOptions')} style={styles.loadingRow}>
         <View style={styles.loadingDot} />
-        <Text style={styles.helperText}>Loading available options…</Text>
+        <Text style={styles.helperText}>{t('product.loadingOptions')}</Text>
       </View>
     );
   }
@@ -39,16 +41,16 @@ export function VariationSelector({
   if (status === 'error') {
     return (
       <View style={styles.errorRow}>
-        <Text style={styles.errorText}>{message ?? 'Product options could not be loaded.'}</Text>
+        <Text style={styles.errorText}>{message ?? t('common.apiUnavailable')}</Text>
         <Pressable accessibilityRole="button" onPress={onRetry} style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}>
-          <Text style={styles.retryText}>Retry</Text>
+          <Text style={styles.retryText}>{t('common.retry')}</Text>
         </Pressable>
       </View>
     );
   }
 
   if (!attributes.length) {
-    return <Text style={styles.errorText}>This product has no selectable options in the public catalog response.</Text>;
+    return <Text style={styles.errorText}>{t('product.selectOptions')}</Text>;
   }
 
   const optionAvailable = (attributeKey: string, option: string) => variations.some((variation) => {
@@ -60,10 +62,10 @@ export function VariationSelector({
   });
 
   return (
-    <View accessibilityLabel="Product options" style={styles.container}>
+    <View accessibilityLabel={t('product.selectOptions')} style={styles.container}>
       <View style={styles.headingRow}>
-        <Text style={styles.title}>Select options</Text>
-        <View style={styles.requiredBadge}><Text style={styles.requiredText}>Required</Text></View>
+        <Text style={styles.title}>{t('product.selectOptions')}</Text>
+        <View style={styles.requiredBadge}><Text style={styles.requiredText}>{t('filters.apply')}</Text></View>
       </View>
       {attributes.map((attribute) => (
         <View key={attribute.key} style={styles.attributeGroup}>
