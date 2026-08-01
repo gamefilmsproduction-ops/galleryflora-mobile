@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { memo, useCallback, useEffect, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -15,6 +15,7 @@ import {
 
 import type { AppSupplier } from '@/src/api/suppliers';
 import { colors, radius, spacing, typography } from '@/src/constants/theme';
+import { useI18n } from '@/src/i18n';
 
 type SupplierCardProps = {
   compact?: boolean;
@@ -88,6 +89,60 @@ function starIcon(rating: number, position: number): 'star' | 'star-half' | 'sta
   return 'star-outline';
 }
 
+type SupplierImageGalleryProps = {
+  imageScale: Animated.Value;
+  images: string[];
+  productName: string;
+  reduceMotion: boolean;
+};
+
+function SupplierImageGallery({ imageScale, images, productName, reduceMotion }: SupplierImageGalleryProps) {
+  const visibleImages = images.filter(Boolean).slice(0, 3);
+
+  const renderTile = (image: string | undefined, style: object, iconSize: number) => {
+    if (!image) {
+      return (
+        <View accessibilityLabel={`${productName} banner unavailable`} style={[styles.galleryTile, style, styles.galleryPlaceholder]}>
+          <Ionicons color="rgba(16, 105, 67, 0.46)" name="flower-outline" size={iconSize} />
+        </View>
+      );
+    }
+
+    return (
+      <View style={[styles.galleryTile, style]}>
+        <AnimatedImage
+          accessibilityLabel={`${productName} supplier image`}
+          cachePolicy="memory-disk"
+          contentFit="cover"
+          contentPosition="center"
+          source={image}
+          style={[styles.galleryImage, { transform: [{ scale: imageScale }] }]}
+          transition={reduceMotion ? 0 : 180}
+        />
+      </View>
+    );
+  };
+
+  if (!visibleImages.length) {
+    return <View style={styles.supplierGallery}>{renderTile(undefined, styles.galleryMain, 58)}</View>;
+  }
+
+  return (
+    <View style={styles.supplierGallery}>
+      {renderTile(visibleImages[0], styles.galleryMain, 58)}
+      {visibleImages.length > 1 ? (
+        <View style={styles.gallerySide}>
+          {visibleImages.slice(1).map((image, index) => (
+            <Fragment key={`supplier-image-${image}-${index}`}>
+              {renderTile(image, styles.gallerySecondary, 24)}
+            </Fragment>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function SupplierCardComponent({
   compact = false,
   entranceIndex = 0,
@@ -95,12 +150,14 @@ function SupplierCardComponent({
   supplier,
   width,
 }: SupplierCardProps) {
+  const { t } = useI18n();
   const reduceMotion = useReducedMotion();
   const isNarrow = width < 190;
   const rating = Math.max(0, Math.min(5, supplier.rating ?? 0));
   const countryFlag = countryCodeToFlag(supplier.countryCode);
   const useEcuadorFlagImage = Platform.OS === 'web' && supplier.countryCode?.toUpperCase() === 'EC';
   const countryLabel = supplier.countryName ?? supplier.location;
+  const supplierImages = supplier.images.length ? supplier.images : supplier.bannerUrl ? [supplier.bannerUrl] : [];
   const [opacity] = useState(() => new Animated.Value(1));
   const [translateX] = useState(() => new Animated.Value(0));
   const [hoverTranslateY] = useState(() => new Animated.Value(0));
@@ -109,10 +166,10 @@ function SupplierCardComponent({
   const cardHeight = compact ? COMPACT_CARD_HEIGHT : GRID_CARD_HEIGHT;
   const navigate = onPress ?? (() => router.push({ pathname: '/supplier/[id]', params: { id: String(supplier.id) } }));
   const accessibilityDetails = [
-    `View store ${supplier.name}`,
+    `${t('home.viewStore')} ${supplier.name}`,
     `${rating.toFixed(1)} rating from ${supplier.reviewCount} reviews`,
     countryLabel,
-    'Price on request',
+    t('supplier.priceOnRequest'),
   ].filter(Boolean).join(', ');
 
   useEffect(() => {
@@ -209,23 +266,12 @@ function SupplierCardComponent({
         onPressIn={() => animateValue(interactionScale, 0.97)}
         onPressOut={() => animateValue(interactionScale, 1, true)}
         style={styles.card}>
-        {supplier.bannerUrl ? (
-          <AnimatedImage
-            accessibilityLabel={`${supplier.name} supplier banner`}
-            cachePolicy="memory-disk"
-            contentFit="cover"
-            source={supplier.bannerUrl}
-            style={[styles.backgroundImage, { transform: [{ scale: imageScale }] }]}
-            transition={reduceMotion ? 0 : 180}
-          />
-        ) : (
-          <View accessibilityLabel={`${supplier.name} banner unavailable`} style={styles.bannerFallback}>
-            <View style={[styles.fallbackPetal, styles.fallbackPetalOne]} />
-            <View style={[styles.fallbackPetal, styles.fallbackPetalTwo]} />
-            <View style={[styles.fallbackPetal, styles.fallbackPetalThree]} />
-            <Ionicons color="rgba(16, 105, 67, 0.46)" name="flower-outline" size={58} />
-          </View>
-        )}
+        <SupplierImageGallery
+          imageScale={imageScale}
+          images={supplierImages}
+          productName={supplier.name}
+          reduceMotion={reduceMotion}
+        />
 
         <View style={styles.busyImageOverlay} />
         <Image
@@ -239,9 +285,9 @@ function SupplierCardComponent({
           {useEcuadorFlagImage ? (
             <Image accessibilityLabel="Ecuador flag" contentFit="cover" source={ecuadorFlagImage} style={styles.flagImage} />
           ) : countryFlag ? (
-            <Text accessibilityLabel={countryLabel ?? 'Supplier country'} style={styles.flagText}>{countryFlag}</Text>
+            <Text accessibilityLabel={countryLabel ?? t('supplier.country')} style={styles.flagText}>{countryFlag}</Text>
           ) : (
-            <Ionicons accessibilityLabel="Country unavailable" color={colors.primaryDark} name="globe-outline" size={17} />
+            <Ionicons accessibilityLabel={t('product.countryUnavailable')} color={colors.primaryDark} name="globe-outline" size={17} />
           )}
         </View>
 
@@ -279,13 +325,13 @@ function SupplierCardComponent({
 
           <View style={styles.countryRow}>
             <Ionicons color="rgba(255, 255, 255, 0.82)" name="location-outline" size={12} />
-            <Text numberOfLines={1} style={styles.countryText}>{countryLabel ?? 'Country unavailable'}</Text>
+            <Text numberOfLines={1} style={styles.countryText}>{countryLabel ?? t('product.countryUnavailable')}</Text>
           </View>
 
           <View style={styles.footerRow}>
-            <Text numberOfLines={1} style={[styles.priceText, isNarrow && styles.priceTextNarrow]}>Price on request</Text>
+            <Text numberOfLines={1} style={[styles.priceText, isNarrow && styles.priceTextNarrow]}>{t('supplier.priceOnRequest')}</Text>
             <View style={[styles.viewButton, isNarrow && styles.viewButtonNarrow]}>
-              <Text style={[styles.viewButtonText, isNarrow && styles.viewButtonTextNarrow]}>View store</Text>
+              <Text style={[styles.viewButtonText, isNarrow && styles.viewButtonTextNarrow]}>{t('home.viewStore')}</Text>
               <Ionicons color={colors.surface} name="arrow-forward" size={isNarrow ? 11 : 13} />
             </View>
           </View>
@@ -314,18 +360,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  backgroundImage: { height: '100%', left: 0, position: 'absolute', top: 0, width: '100%' },
-  bannerFallback: {
-    alignItems: 'center',
-    backgroundColor: '#dfece5',
-    height: '100%',
-    justifyContent: 'center',
-    left: 0,
-    overflow: 'hidden',
-    position: 'absolute',
-    top: 0,
-    width: '100%',
-  },
+  supplierGallery: { bottom: 0, flexDirection: 'row', gap: 3, left: 0, position: 'absolute', right: 0, top: 0 },
+  galleryMain: { flex: 2.15, minWidth: 0 },
+  gallerySide: { flex: 1, gap: 3, minWidth: 0 },
+  gallerySecondary: { minHeight: 0 },
+  galleryTile: { backgroundColor: '#dfece5', borderRadius: radius.sm, flex: 1, overflow: 'hidden' },
+  galleryImage: { height: '100%', width: '100%' },
+  galleryPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   fallbackPetal: { backgroundColor: 'rgba(255,255,255,0.38)', borderRadius: 999, pointerEvents: 'none', position: 'absolute' },
   fallbackPetalOne: { height: 130, right: -20, top: -44, transform: [{ rotate: '22deg' }], width: 76 },
   fallbackPetalTwo: { height: 112, left: -24, top: 36, transform: [{ rotate: '-28deg' }], width: 72 },

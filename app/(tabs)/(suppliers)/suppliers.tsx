@@ -22,6 +22,7 @@ import { SupplierCard } from '@/src/components/SupplierCard';
 import { colors, layout, radius, spacing, typography } from '@/src/constants/theme';
 import { useDebouncedValue } from '@/src/hooks/useDebouncedValue';
 import { useSuppliers } from '@/src/hooks/useSuppliers';
+import { useI18n } from '@/src/i18n';
 
 type SupplierSort = 'recommended' | 'top-rated' | 'most-reviewed' | 'newest';
 
@@ -47,6 +48,7 @@ function sortSuppliers(suppliers: AppSupplier[], sort: SupplierSort): AppSupplie
 }
 
 export default function SuppliersScreen() {
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<SupplierSort>('recommended');
@@ -95,9 +97,9 @@ export default function SuppliersScreen() {
       <AppHeader />
       <View style={styles.titleRow}>
         <View style={styles.titleCopy}>
-          <Text style={styles.eyebrow}>SUPPLIER NETWORK</Text>
-          <Text style={styles.title}>Trusted flower suppliers</Text>
-          <Text style={styles.subtitle}>Discover approved growers and exporters connected to GalleryFlora.</Text>
+          <Text style={styles.eyebrow}>{t('supplier.network')}</Text>
+          <Text style={styles.title}>{t('supplier.trustedSubtitle')}</Text>
+          <Text style={styles.subtitle}>{t('supplier.discover')}</Text>
         </View>
         {status === 'success' ? (
           <View style={styles.resultBadge}>
@@ -109,12 +111,12 @@ export default function SuppliersScreen() {
 
       <SearchBar
         onChangeText={setSearch}
-        placeholder="Search supplier or country"
+        placeholder={`${t('supplier.network')} · ${t('supplier.country').toLocaleLowerCase()}`}
         value={search}
       />
 
       <View style={styles.controlsSection}>
-        <Text style={styles.controlsLabel}>Sort suppliers</Text>
+        <Text style={styles.controlsLabel}>{t('supplier.sort')}</Text>
         <ScrollView
           contentContainerStyle={styles.chips}
           horizontal
@@ -126,7 +128,7 @@ export default function SuppliersScreen() {
               key={option.value}
               onPress={() => setSort(option.value)}
               style={({ pressed }) => [styles.chip, sort === option.value && styles.chipActive, pressed && styles.pressed]}>
-              <Text style={[styles.chipText, sort === option.value && styles.chipTextActive]}>{option.label}</Text>
+              <Text style={[styles.chipText, sort === option.value && styles.chipTextActive]}>{option.value === 'recommended' ? t('supplier.recommended') : option.value === 'top-rated' ? t('supplier.topRated') : option.value === 'most-reviewed' ? t('supplier.mostReviewed') : t('supplier.newest')}</Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -134,7 +136,7 @@ export default function SuppliersScreen() {
 
       {countries.length > 1 ? (
         <View style={styles.controlsSection}>
-          <Text style={styles.controlsLabel}>Country</Text>
+          <Text style={styles.controlsLabel}>{t('supplier.country')}</Text>
           <ScrollView contentContainerStyle={styles.chips} horizontal showsHorizontalScrollIndicator={false}>
             {[null, ...countries].map((value) => (
               <Pressable
@@ -143,7 +145,7 @@ export default function SuppliersScreen() {
                 key={value ?? 'all'}
                 onPress={() => setCountry(value)}
                 style={({ pressed }) => [styles.chip, country === value && styles.chipActive, pressed && styles.pressed]}>
-                <Text style={[styles.chipText, country === value && styles.chipTextActive]}>{value ?? 'All countries'}</Text>
+                <Text style={[styles.chipText, country === value && styles.chipTextActive]}>{value ?? t('supplier.allCountries')}</Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -151,14 +153,14 @@ export default function SuppliersScreen() {
       ) : null}
 
       <View style={styles.resultsHeading}>
-        <Text style={styles.resultsTitle}>Available suppliers</Text>
-        {status === 'success' ? <Text style={styles.resultsCount}>{visibleSuppliers.length} shown</Text> : null}
+        <Text style={styles.resultsTitle}>{t('supplier.available')}</Text>
+        {status === 'success' ? <Text style={styles.resultsCount}>{visibleSuppliers.length} {t('supplier.shown')}</Text> : null}
       </View>
     </View>
   );
 
   const empty = status === 'loading' ? (
-    <View accessibilityLabel="Loading suppliers" style={[styles.skeletonGrid, columns > 1 && styles.skeletonGridMulti]}>
+    <View accessibilityLabel={t('supplier.loading')} style={[styles.skeletonGrid, columns > 1 && styles.skeletonGridMulti]}>
       {Array.from({ length: Math.max(columns * 2, 4) }, (_, index) => (
         <View key={index} style={[styles.skeleton, { width: cardWidth }]} />
       ))}
@@ -167,13 +169,13 @@ export default function SuppliersScreen() {
     <ErrorState message={message ?? undefined} onRetry={retry} />
   ) : (
     <EmptyState
-      actionLabel={search || country ? 'Clear search' : 'Refresh suppliers'}
+      actionLabel={search || country ? t('catalog.clearFilters') : t('common.reload')}
       description={search || country
-        ? 'Try another supplier name or country.'
-        : 'No approved suppliers are currently available.'}
+        ? t('supplier.tryFilters')
+        : t('common.noResults')}
       icon="search-outline"
       onAction={search || country ? clearSearch : refresh}
-      title={search || country ? 'No matching suppliers' : 'Supplier network is updating'}
+      title={search || country ? t('common.noResults') : t('supplier.network')}
     />
   );
 
@@ -192,12 +194,29 @@ export default function SuppliersScreen() {
       ) : visibleSuppliers.length ? <Text style={styles.endText}>All approved suppliers are shown.</Text> : null}
     </View>
   ) : null;
+  void footer;
+
+  const localizedFooter = status === 'success' ? (
+    <View style={styles.footer}>
+      {message ? <Text style={styles.footerError}>{message}</Text> : null}
+      {hasMore ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={isLoadingMore}
+          onPress={() => void loadMore()}
+          style={({ pressed }) => [styles.loadMore, pressed && styles.pressed]}>
+          {isLoadingMore ? <ActivityIndicator color={colors.surface} size="small" /> : null}
+          <Text style={styles.loadMoreText}>{isLoadingMore ? t('catalog.loadingMore') : t('catalog.loadMore')}</Text>
+        </Pressable>
+      ) : visibleSuppliers.length ? <Text style={styles.endText}>{t('supplier.available')}</Text> : null}
+    </View>
+  ) : null;
 
   return (
     <Screen scroll={false}>
       <FlatList
         ListEmptyComponent={empty}
-        ListFooterComponent={footer}
+        ListFooterComponent={localizedFooter}
         ListHeaderComponent={header}
         columnWrapperStyle={columns > 1 ? styles.row : undefined}
         contentContainerStyle={styles.listContent}
