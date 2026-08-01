@@ -1,14 +1,19 @@
-import { EmptyState } from '@/src/components/EmptyState';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { useEffect } from 'react';
+
 import { Screen } from '@/src/components/Screen';
+import { colors } from '@/src/constants/theme';
+import { useAuth } from '@/src/context/AuthContext';
 
 export default function ProfileScreen() {
-  return (
-    <Screen>
-      <EmptyState
-        description="Account, company and locale settings will be connected after the catalog flow."
-        icon="person-circle-outline"
-        title="Business profile"
-      />
-    </Screen>
-  );
+  const { isAuthenticated, isLoading } = useAuth();
+
+  useEffect(() => {
+    if (!isLoading) router.replace((isAuthenticated ? '/account' : '/login') as never);
+  }, [isAuthenticated, isLoading]);
+
+  return <Screen><View style={styles.loading}><ActivityIndicator color={colors.primaryDark} /></View></Screen>;
 }
+
+const styles = StyleSheet.create({ loading: { alignItems: 'center', flex: 1, justifyContent: 'center' } });
