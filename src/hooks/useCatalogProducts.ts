@@ -6,7 +6,7 @@ import { getProducts, type ProductQuery } from '@/src/api/products';
 import type { AppCategory, AppProduct } from '@/src/types/models';
 import { collectCategorySubtreeIds, deduplicateProductsById } from '@/src/utils/categoryTree';
 
-export type CatalogSort = 'newest' | 'price-asc' | 'price-desc';
+export type CatalogSort = 'popular' | 'newest' | 'price-asc' | 'price-desc' | 'rating';
 
 type CatalogQuery = {
   categoryId: number | null;
@@ -19,6 +19,8 @@ const PAGE_SIZE = 20;
 function getSortQuery(sort: CatalogSort): Pick<ProductQuery, 'orderBy' | 'order'> {
   if (sort === 'price-asc') return { orderBy: 'price', order: 'asc' };
   if (sort === 'price-desc') return { orderBy: 'price', order: 'desc' };
+  if (sort === 'popular') return { orderBy: 'popularity', order: 'desc' };
+  if (sort === 'rating') return { orderBy: 'rating', order: 'desc' };
   return { orderBy: 'date', order: 'desc' };
 }
 
@@ -54,7 +56,15 @@ export function useCatalogProducts({ categoryId, search, sort }: CatalogQuery) {
       setPage(1);
       categoryIdsRef.current = categoryId ? [categoryId] : [];
       try {
-        const nextCategories = await getCategories(100, controller.signal);
+        let nextCategories: AppCategory[] = [];
+        try {
+          nextCategories = await getCategories(100, controller.signal);
+        } catch (error: unknown) {
+          if (controller.signal.aborted) throw error;
+          // Categories enrich the catalog controls, but a transient category API failure
+          // must not prevent the primary product request from rendering.
+          nextCategories = [];
+        }
         const subtreeIds = categoryId ? collectCategorySubtreeIds(nextCategories, categoryId) : [];
         categoryIdsRef.current = categoryId ? (subtreeIds.length ? subtreeIds : [categoryId]) : [];
         const nextProducts = await getProducts(baseQuery(1), controller.signal);

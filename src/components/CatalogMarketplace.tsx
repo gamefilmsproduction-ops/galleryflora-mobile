@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -19,12 +19,15 @@ import { CategoryChips } from '@/src/components/CategoryChips';
 import { EmptyState } from '@/src/components/EmptyState';
 import { ErrorState } from '@/src/components/ErrorState';
 import { ProductCard } from '@/src/components/ProductCard';
+import { countProductFilters, createEmptyProductFilters, matchesProductFilters } from '@/src/components/ProductFiltersSheet';
 import { ProductGridSkeleton } from '@/src/components/ProductGridSkeleton';
 import { SearchBar } from '@/src/components/SearchBar';
 import { getDemoCategoryFallback } from '@/src/constants/demoCategoryFallback';
 import { colors, layout, radius, spacing, typography } from '@/src/constants/theme';
+import { getSupplierProducts } from '@/src/api/suppliers';
 import { useCatalogProducts, type CatalogSort } from '@/src/hooks/useCatalogProducts';
 import { useDebouncedValue } from '@/src/hooks/useDebouncedValue';
+import { useI18n } from '@/src/i18n';
 
 function parseCategory(value: string | string[] | undefined): number | null {
   const rawValue = Array.isArray(value) ? value[0] : value;
@@ -40,6 +43,7 @@ function parseTextParam(value: string | string[] | undefined): string | null {
 }
 
 export function CatalogMarketplace() {
+  const { t } = useI18n();
   const params = useLocalSearchParams<{
     category?: string | string[];
     categoryName?: string | string[];
@@ -53,9 +57,9 @@ export function CatalogMarketplace() {
   const selectedCategory = categoryFallback ? null : requestedCategory;
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<CatalogSort>('newest');
-  const [inStockOnly, setInStockOnly] = useState(false);
-  const [minPrice, setMinPrice] = useState<number | null>(null);
-  const [maxPrice, setMaxPrice] = useState<number | null>(null);
+  const [productFilters, setProductFilters] = useState(() => createEmptyProductFilters());
+  const [supplierProductIds, setSupplierProductIds] = useState<number[]>([]);
+  const [isResolvingSupplierFilter, setIsResolvingSupplierFilter] = useState(false);
   const [filterVisible, setFilterVisible] = useState(false);
   const [sortVisible, setSortVisible] = useState(false);
   const debouncedSearch = useDebouncedValue(search);
@@ -76,27 +80,65 @@ export function CatalogMarketplace() {
     status,
   } = useCatalogProducts({ categoryId: selectedCategory, search: debouncedSearch, sort });
 
+  useEffect(() => {
+    if (!productFilters.supplierIds.length) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const requestedProductIds = new Set(products.map((product) => product.id));
+    const matchingProductIds = new Set<number>();
+    const supplierPages = productFilters.supplierIds.map((supplierId) => ({ nextPage: 1, supplierId, totalPages: 1 }));
+
+    async function resolveSupplierProducts() {
+      setIsResolvingSupplierFilter(true);
+      try {
+        while (requestedProductIds.size) {
+          const pagesToLoad = supplierPages.filter((state) => state.nextPage <= state.totalPages);
+          if (!pagesToLoad.length) break;
+          const responses = await Promise.all(pagesToLoad.map(async (state) => ({
+            page: await getSupplierProducts(state.supplierId, state.nextPage, 100, controller.signal),
+            state,
+          })));
+          responses.forEach(({ page, state }) => {
+            page.items.forEach((product) => {
+              if (!requestedProductIds.delete(product.id)) return;
+              matchingProductIds.add(product.id);
+            });
+            state.nextPage += 1;
+            state.totalPages = Math.max(page.totalPages, 1);
+          });
+        }
+        if (!controller.signal.aborted) setSupplierProductIds([...matchingProductIds]);
+      } catch {
+        if (!controller.signal.aborted) setSupplierProductIds([]);
+      } finally {
+        if (!controller.signal.aborted) setIsResolvingSupplierFilter(false);
+      }
+    }
+
+    void resolveSupplierProducts();
+    return () => controller.abort();
+  }, [productFilters.supplierIds, products]);
+
   const filters = useMemo<CatalogFilters>(() => ({
+    ...productFilters,
     categoryId: selectedCategory,
-    inStockOnly,
-    maxPrice,
-    minPrice,
-  }), [inStockOnly, maxPrice, minPrice, selectedCategory]);
-  const activeFilterCount = [inStockOnly, minPrice !== null, maxPrice !== null, selectedCategory !== null].filter(Boolean).length;
+  }), [productFilters, selectedCategory]);
+  const activeFilterCount = countProductFilters(filters);
   const selectableCategories = categories.filter((category) => category.productCount > 0 || category.id === selectedCategory);
 
   const visibleProducts = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase();
     return products.filter((product) => {
       if (normalizedSearch && !product.name.toLocaleLowerCase().includes(normalizedSearch)) return false;
-      if (inStockOnly && !product.isInStock) return false;
-      const lowestPrice = product.price.range?.min ?? product.price.amount;
-      const highestPrice = product.price.range?.max ?? product.price.amount;
-      if (minPrice !== null && highestPrice < minPrice) return false;
-      if (maxPrice !== null && lowestPrice > maxPrice) return false;
+      if (!matchesProductFilters(product, filters)) return false;
+      if (filters.supplierIds.length) {
+        if (!supplierProductIds.includes(product.id)) return false;
+      }
       return true;
     });
-  }, [inStockOnly, maxPrice, minPrice, products, search]);
+  }, [filters, products, search, supplierProductIds]);
 
   const selectCategory = (categoryId: number | null) => {
     if (!categoryId) {
@@ -112,9 +154,7 @@ export function CatalogMarketplace() {
   };
 
   const applyFilters = (nextFilters: CatalogFilters) => {
-    setInStockOnly(nextFilters.inStockOnly);
-    setMinPrice(nextFilters.minPrice);
-    setMaxPrice(nextFilters.maxPrice);
+    setProductFilters({ ...nextFilters, categoryId: null });
     if (nextFilters.categoryId !== selectedCategory) selectCategory(nextFilters.categoryId);
   };
 
@@ -123,14 +163,14 @@ export function CatalogMarketplace() {
       <AppHeader />
       <View style={styles.titleRow}>
         <View style={styles.titleCopy}>
-          <Text style={styles.eyebrow}>WHOLESALE CATALOG</Text>
-          <Text style={styles.title}>Find flowers for your business</Text>
-          <Text style={styles.subtitle}>Compare fresh offers from international suppliers.</Text>
+          <Text style={styles.eyebrow}>{t('catalog.eyebrow')}</Text>
+          <Text style={styles.title}>{t('catalog.title')}</Text>
+          <Text style={styles.subtitle}>{t('catalog.subtitle')}</Text>
         </View>
         {status === 'success' ? (
           <View style={styles.resultBadge}>
             <Text style={styles.resultValue}>{visibleProducts.length}{hasMore ? '+' : ''}</Text>
-            <Text style={styles.resultLabel}>products</Text>
+            <Text style={styles.resultLabel}>{t('catalog.products')}</Text>
           </View>
         ) : null}
       </View>
@@ -139,29 +179,22 @@ export function CatalogMarketplace() {
           <View style={styles.demoBannerCopy}>
             <Ionicons color={colors.primaryDark} name="information-circle-outline" size={20} />
             <Text style={styles.demoBannerText}>
-              {fallbackCategoryName} assortment is being prepared. Showing all available products.
+              {fallbackCategoryName} {t('catalog.preparing')}
             </Text>
           </View>
           <Pressable
             accessibilityRole="button"
             onPress={() => router.replace('/catalog')}
             style={({ pressed }) => [styles.demoBannerAction, pressed && styles.pressed]}>
-            <Text style={styles.demoBannerActionText}>View all products</Text>
+            <Text style={styles.demoBannerActionText}>{t('catalog.viewAllProducts')}</Text>
           </Pressable>
         </View>
       ) : null}
       <SearchBar
         onChangeText={setSearch}
-        placeholder="Search flowers or varieties"
+        placeholder={t('search.placeholder')}
         value={search}
       />
-      <View style={styles.chipsWrap}>
-        <CategoryChips
-          categories={selectableCategories}
-          onSelect={selectCategory}
-          selectedId={selectedCategory}
-        />
-      </View>
       <CatalogControls
         categories={selectableCategories}
         filterVisible={filterVisible}
@@ -175,8 +208,16 @@ export function CatalogMarketplace() {
         sort={sort}
         sortVisible={sortVisible}
       />
+      <View style={styles.chipsWrap}>
+        <CategoryChips
+          categories={selectableCategories}
+          onSelect={selectCategory}
+          selectedId={selectedCategory}
+          showScrollButton
+        />
+      </View>
       <View style={styles.productsHeading}>
-        <Text style={styles.productsTitle}>Available products</Text>
+        <Text style={styles.productsTitle}>{t('catalog.availableProducts')}</Text>
         {activeFilterCount ? (
           <View style={styles.filterLabel}>
             <Ionicons color={colors.primaryDark} name="checkmark-circle" size={16} />
@@ -202,31 +243,51 @@ export function CatalogMarketplace() {
       ) : visibleProducts.length ? <Text style={styles.endText}>You have reached the end of the catalog.</Text> : null}
     </View>
   ) : null;
+  void footer;
+
+  const localizedFooter = status === 'success' ? (
+    <View style={styles.footer}>
+      {message ? <Text style={styles.loadMoreError}>{message}</Text> : null}
+      {hasMore ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={isLoadingMore}
+          onPress={() => void loadMore()}
+          style={({ pressed }) => [styles.loadMoreButton, pressed && styles.pressed]}>
+          {isLoadingMore ? <ActivityIndicator color={colors.surface} size="small" /> : null}
+          <Text style={styles.loadMoreText}>{isLoadingMore ? t('catalog.loadingMore') : t('catalog.loadMore')}</Text>
+        </Pressable>
+      ) : visibleProducts.length ? <Text style={styles.endText}>{t('catalog.end')}</Text> : null}
+    </View>
+  ) : null;
 
   return (
     <FlatList
       ListEmptyComponent={
         status === 'loading' ? (
           <ProductGridSkeleton cardWidth={cardWidth} columns={columns} />
+        ) : productFilters.supplierIds.length > 0 && isResolvingSupplierFilter ? (
+          <View style={styles.supplierFilterLoading}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={styles.supplierFilterLoadingText}>Matching products to selected suppliers…</Text>
+          </View>
         ) : status === 'error' ? (
           <ErrorState message={message ?? undefined} onRetry={retry} />
         ) : (
           <EmptyState
-            actionLabel="Clear filters"
-            description="Try another category or search phrase."
+            actionLabel={t('catalog.clearFilters')}
+            description={t('catalog.tryAnother')}
             icon="search-outline"
             onAction={() => {
               setSearch('');
               router.replace('/catalog');
-              setInStockOnly(false);
-              setMinPrice(null);
-              setMaxPrice(null);
+              setProductFilters(createEmptyProductFilters());
             }}
-            title="No matching products"
+            title={t('catalog.noMatching')}
           />
         )
       }
-      ListFooterComponent={footer}
+      ListFooterComponent={localizedFooter}
       ListHeaderComponent={header}
       columnWrapperStyle={columns > 1 ? styles.row : undefined}
       contentContainerStyle={styles.listContent}
@@ -298,5 +359,7 @@ const styles = StyleSheet.create({
   loadMoreText: { ...typography.label, color: colors.surface },
   loadMoreError: { ...typography.caption, color: colors.danger, marginBottom: spacing.md, textAlign: 'center' },
   endText: { ...typography.caption, color: colors.mutedText },
+  supplierFilterLoading: { alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.xl, paddingVertical: spacing.xxl },
+  supplierFilterLoadingText: { ...typography.body, color: colors.mutedText, textAlign: 'center' },
   pressed: { opacity: 0.7 },
 });
