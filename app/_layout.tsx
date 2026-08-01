@@ -5,6 +5,7 @@ import { colors, fontFamily } from '@/src/constants/theme';
 import { AuthProvider } from '@/src/context/AuthContext';
 import { CartProvider } from '@/src/context/CartContext';
 import { FavoritesProvider } from '@/src/context/FavoritesContext';
+import { LanguageProvider, useI18n } from '@/src/i18n';
 
 const navigationTheme = {
   ...DefaultTheme,
@@ -26,7 +27,8 @@ export const unstable_settings = {
   initialRouteName: '(tabs)',
 };
 
-export default function RootLayout() {
+function RootContent() {
+  const { t } = useI18n();
   return (
     <AuthProvider>
       <FavoritesProvider>
@@ -43,16 +45,20 @@ export default function RootLayout() {
                 headerTitleStyle: { fontFamily, fontWeight: '700' },
               }}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen name="cart" options={{ title: 'Cart' }} />
-              <Stack.Screen name="search" options={{ title: 'Search' }} />
-              <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
+              <Stack.Screen name="cart" options={{ title: t('nav.cart') }} />
+              <Stack.Screen name="search" options={{ title: t('nav.search') }} />
+              <Stack.Screen name="product/[id]" options={{ title: t('nav.product') }} />
               <Stack.Screen name="login" options={{ title: 'Sign in' }} />
               <Stack.Screen name="account" options={{ title: 'Account' }} />
-              <Stack.Screen name="+not-found" options={{ title: 'Not found' }} />
+              <Stack.Screen name="+not-found" options={{ title: t('nav.notFound') }} />
             </Stack>
           </ThemeProvider>
         </CartProvider>
       </FavoritesProvider>
     </AuthProvider>
   );
+}
+
+export default function RootLayout() {
+  return <LanguageProvider><RootContent /></LanguageProvider>;
 }

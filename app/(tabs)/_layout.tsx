@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { Platform } from 'react-native';
 
 import { colors, shadows, typography } from '@/src/constants/theme';
+import { useI18n } from '@/src/i18n';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -16,6 +17,7 @@ const icons: Record<string, { active: IconName; inactive: IconName }> = {
 };
 
 export default function TabLayout() {
+  const { t } = useI18n();
   return (
     <Tabs
       screenOptions={({ route }) => ({
@@ -41,11 +43,11 @@ export default function TabLayout() {
           return <Ionicons color={color} name={focused ? icon.active : icon.inactive} size={size} />;
         },
       })}>
-      <Tabs.Screen name="index" options={{ title: 'Home' }} />
-      <Tabs.Screen name="catalog" options={{ title: 'Catalog' }} />
-      <Tabs.Screen name="(suppliers)" options={{ href: '/suppliers', title: 'Suppliers' }} />
-      <Tabs.Screen name="favorites" options={{ title: 'Favorites' }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+      <Tabs.Screen name="index" options={{ title: t('nav.home') }} />
+      <Tabs.Screen name="catalog" options={{ title: t('nav.catalog') }} />
+      <Tabs.Screen name="(suppliers)" options={{ href: '/suppliers', title: t('nav.suppliers') }} />
+      <Tabs.Screen name="favorites" options={{ title: t('nav.favorites') }} />
+      <Tabs.Screen name="profile" options={{ title: t('nav.profile') }} />
     </Tabs>
   );
 }
