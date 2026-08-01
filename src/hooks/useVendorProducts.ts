@@ -29,10 +29,11 @@ export function useVendorProducts(perPage = 12) {
       setStatus('loading');
       const response = await getVendorProducts(token, 1, perPage, controller.signal);
       if (controller.signal.aborted) return;
-      setItems(response.items);
+      const uniqueItems = response.items.filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index);
+      setItems(uniqueItems);
       setPage(1);
       setTotalPages(response.totalPages);
-      setStatus(response.items.length ? 'success' : 'empty');
+      setStatus(uniqueItems.length ? 'success' : 'empty');
     })().catch((cause: unknown) => {
       if (controller.signal.aborted) return;
       const nextError = cause instanceof VendorApiError ? cause : new VendorApiError('unavailable');

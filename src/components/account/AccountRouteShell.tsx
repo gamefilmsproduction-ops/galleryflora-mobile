@@ -1,13 +1,11 @@
 import { router } from 'expo-router';
 import { useEffect, type ReactNode } from 'react';
-import { StyleSheet, Text } from 'react-native';
 
-import { AppHeader } from '@/src/components/AppHeader';
 import { EmptyState } from '@/src/components/EmptyState';
 import { Screen } from '@/src/components/Screen';
 import { AccountLoadingState } from '@/src/components/account/AccountLoadingState';
+import { AccountScreenHeader } from '@/src/components/account/AccountScreenHeader';
 import type { AuthenticatedUser } from '@/src/auth';
-import { colors, spacing, typography } from '@/src/constants/theme';
 import { useAuth } from '@/src/context/AuthContext';
 import { useI18n, type TranslationKey } from '@/src/i18n';
 
@@ -37,7 +35,7 @@ export function AccountRouteShell({ children, descriptionKey, requiredRole, titl
   if (!allowed) {
     return (
       <Screen>
-        <AppHeader />
+        <AccountScreenHeader showBack titleKey={titleKey} />
         <EmptyState
           actionLabel={t('account.backToAccount')}
           description={t('account.accessDeniedDescription')}
@@ -51,15 +49,8 @@ export function AccountRouteShell({ children, descriptionKey, requiredRole, titl
 
   return (
     <Screen>
-      <AppHeader />
-      <Text style={styles.title}>{t(titleKey)}</Text>
-      <Text style={styles.description}>{t(descriptionKey)}</Text>
+      <AccountScreenHeader showBack subtitleKey={descriptionKey} titleKey={titleKey} />
       {children}
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  title: { ...typography.h1, color: colors.text, marginTop: spacing.xl },
-  description: { ...typography.body, color: colors.mutedText, marginTop: spacing.sm },
-});

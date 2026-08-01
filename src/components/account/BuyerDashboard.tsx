@@ -1,10 +1,10 @@
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { AppHeader } from '@/src/components/AppHeader';
 import { Screen } from '@/src/components/Screen';
 import { AccountHeader } from '@/src/components/account/AccountHeader';
 import { AccountMenuCard } from '@/src/components/account/AccountMenuCard';
+import { AccountScreenHeader } from '@/src/components/account/AccountScreenHeader';
 import { colors, spacing, typography } from '@/src/constants/theme';
 import { useAuth } from '@/src/context/AuthContext';
 import { useI18n } from '@/src/i18n';
@@ -17,7 +17,7 @@ export function BuyerDashboard() {
 
   return (
     <Screen>
-      <AppHeader />
+      <AccountScreenHeader showBack={false} titleKey="account.title" />
       <AccountHeader onLogout={() => void logout()} store={store} user={user} />
       <Text style={styles.heading}>{t('account.profileSummary')}</Text>
       <View style={styles.menu}>

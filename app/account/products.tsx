@@ -53,7 +53,7 @@ export default function AccountProductsScreen() {
       {status === 'loading' ? <ActivityIndicator color={colors.primaryDark} style={styles.loader} /> : null}
       {status === 'error' || status === 'unauthorized' ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(error, t)} icon="lock-closed-outline" onAction={refresh} title={t('common.connectionProblem')} /> : null}
       {status === 'empty' ? <EmptyState description={t('account.productsEmpty')} icon="cube-outline" title={t('common.noResults')} /> : null}
-      {items.map((item) => <VendorProductRow item={item} key={item.id} t={t} />)}
+      {items.map((item, index) => <VendorProductRow item={item} key={`${item.id}-${index}`} t={t} />)}
       {hasMore ? <Pressable accessibilityRole="button" disabled={isLoadingMore} onPress={() => void loadMore()} style={styles.loadMore}><Text style={styles.loadMoreText}>{isLoadingMore ? t('catalog.loadingMore') : t('catalog.loadMore')}</Text></Pressable> : null}
     </AccountRouteShell>
   );
