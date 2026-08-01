@@ -23,8 +23,8 @@ export function VendorDashboard() {
       <Text style={styles.heading}>{t('account.vendorPreview')}</Text>
       <Text style={styles.subtitle}>{t('account.vendorPreviewDescription')}</Text>
       <View style={styles.menu}>
-        <AccountMenuCard description={t('account.ordersPlaceholder')} disabled icon="receipt-outline" title={t('account.menu.orders')} />
-        <AccountMenuCard description={store ? t('account.productsPlaceholder') : t('account.noStore')} disabled={!store} icon="cube-outline" onPress={openStorePreview} title={t('account.menu.products')} />
+        <AccountMenuCard description={t('account.ordersReadOnlyDescription')} icon="receipt-outline" onPress={() => router.push('/account/orders' as never)} title={t('account.menu.orders')} />
+        <AccountMenuCard description={t('account.productsReadOnlyDescription')} icon="cube-outline" onPress={() => router.push('/account/products' as never)} title={t('account.menu.products')} />
         <AccountMenuCard description={t('account.messagesPlaceholder')} disabled icon="chatbubble-ellipses-outline" title={t('account.menu.messages')} />
         <AccountMenuCard description={store ? t('account.storePlaceholder') : t('account.noStore')} disabled={!store} icon="storefront-outline" onPress={openStorePreview} title={t('account.menu.store')} />
         <AccountMenuCard description={t('account.reviewsPlaceholder')} disabled icon="star-outline" title={t('account.menu.reviews')} />
