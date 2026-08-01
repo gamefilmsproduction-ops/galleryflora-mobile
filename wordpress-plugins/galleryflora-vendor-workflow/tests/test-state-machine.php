@@ -11,14 +11,14 @@ final class GFVW_Test_Date {
 
 final class GFVW_Test_Item {
 	public function get_name() { return 'Test rose'; }
-	public function get_product_id() { return 7308; }
+	public function get_product_id() { return 100002; }
 	public function get_quantity() { return 2; }
 	public function get_total() { return '12.50'; }
 }
 
 final class GFVW_Test_Order {
-	public function get_id() { return 4425; }
-	public function get_order_number() { return '4425'; }
+	public function get_id() { return 100001; }
+	public function get_order_number() { return 'TEST-100001'; }
 	public function get_date_created() { return new GFVW_Test_Date(); }
 	public function get_status() { return 'processing'; }
 	public function get_currency() { return 'EUR'; }
@@ -71,7 +71,7 @@ $fail( GFVW_Response_Normalizer::normalize_state( 'completed' ) === 'unknown', '
 $history = array();
 for ( $index = 1; $index <= 55; $index++ ) {
 	$history = GFVW_Order_Service::append_audit_entry( $history, array(
-		'vendor_user_id' => 17,
+		'vendor_user_id' => 100001,
 		'action' => 'accept',
 		'previous_state' => 'new',
 		'new_state' => 'accepted',
@@ -79,9 +79,9 @@ for ( $index = 1; $index <= 55; $index++ ) {
 	) );
 }
 $fail( count( $history ) === 50, 'audit history is capped at 50 entries' );
-$fail( $history[0]['vendor_user_id'] === 17 && $history[49]['new_state'] === 'accepted', 'audit entries are sanitized' );
+$fail( $history[0]['vendor_user_id'] === 100001 && $history[49]['new_state'] === 'accepted', 'audit entries are sanitized' );
 $duplicate = GFVW_Order_Service::append_audit_entry( $history, array(
-	'vendor_user_id' => 17,
+	'vendor_user_id' => 100001,
 	'action' => 'accept',
 	'previous_state' => 'new',
 	'new_state' => 'accepted',
