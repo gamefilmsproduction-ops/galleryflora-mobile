@@ -22,6 +22,7 @@ type RawDokanStore = {
   banner?: unknown;
   featured?: unknown;
   gravatar?: unknown;
+  images?: unknown;
   id: number;
   location?: unknown;
   rating?: unknown;
@@ -62,6 +63,7 @@ export type AppSupplier = {
   countryCode: string | null;
   countryName: string | null;
   featured: boolean;
+  images: string[];
   id: number;
   location: string | null;
   name: string;
@@ -151,6 +153,18 @@ function normalizeImageUrl(value: unknown, allowDefaultBanner = true): string | 
   return /^https?:\/\//i.test(url) ? url : null;
 }
 
+function normalizeImageList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const urls = value
+    .map((item) => {
+      if (isRecord(item)) return item.src ?? item.url ?? item.thumbnail;
+      return item;
+    })
+    .map((item) => normalizeImageUrl(item))
+    .filter((url): url is string => !!url);
+  return [...new Set(urls)];
+}
+
 function emitSupplierDirectoryChange() {
   supplierListeners.forEach((listener) => listener());
 }
@@ -178,6 +192,7 @@ function mapEmbeddedProductStore(value: unknown): AppSupplier | null {
     countryCode,
     countryName,
     featured: false,
+    images: [normalizeImageUrl(store.avatar)].filter((url): url is string => !!url),
     id,
     location: countryName,
     name,
@@ -215,14 +230,22 @@ export function mapDokanStore(store: RawDokanStore): AppSupplier {
   const ratingData = isRecord(store.rating) ? store.rating as RawDokanRating : null;
   const reviewCount = Math.max(0, Math.trunc(readNumber(ratingData?.count) ?? 0));
   const ratingValue = readNumber(ratingData?.rating);
+  const bannerUrl = normalizeImageUrl(store.banner, false);
+  const avatarUrl = normalizeImageUrl(store.gravatar);
+  const images = [
+    ...normalizeImageList(store.images),
+    bannerUrl,
+    avatarUrl,
+  ].filter((url): url is string => !!url);
 
   return {
-    avatarUrl: normalizeImageUrl(store.gravatar),
-    bannerUrl: normalizeImageUrl(store.banner, false),
+    avatarUrl,
+    bannerUrl,
     city,
     countryCode,
     countryName,
     featured: store.featured === true,
+    images: [...new Set(images)],
     id: store.id,
     location,
     name: plainText(store.store_name).trim() || `Supplier ${store.id}`,

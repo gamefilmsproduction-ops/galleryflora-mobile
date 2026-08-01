@@ -5,10 +5,12 @@ import { getSuppliers, type AppSupplier } from '@/src/api/suppliers';
 type SuppliersStatus = 'loading' | 'success' | 'empty' | 'error';
 
 type UseSuppliersOptions = {
+  enabled?: boolean;
+  loadAll?: boolean;
   perPage?: number;
 };
 
-export function useSuppliers({ perPage = 6 }: UseSuppliersOptions = {}) {
+export function useSuppliers({ enabled = true, loadAll = false, perPage = 6 }: UseSuppliersOptions = {}) {
   const [suppliers, setSuppliers] = useState<AppSupplier[]>([]);
   const [status, setStatus] = useState<SuppliersStatus>('loading');
   const [message, setMessage] = useState<string | null>(null);
@@ -21,13 +23,14 @@ export function useSuppliers({ perPage = 6 }: UseSuppliersOptions = {}) {
   const bypassCacheRef = useRef(false);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
 
     async function load() {
       if (!bypassCacheRef.current) setStatus('loading');
       setMessage(null);
       try {
-        const response = await getSuppliers({
+        const firstPage = await getSuppliers({
           bypassCache: bypassCacheRef.current,
           order: 'desc',
           orderBy: 'registered',
@@ -35,6 +38,27 @@ export function useSuppliers({ perPage = 6 }: UseSuppliersOptions = {}) {
           perPage,
           status: 'approved',
         }, controller.signal);
+
+        const suppliersById = new Map(firstPage.items.map((supplier) => [supplier.id, supplier]));
+        if (loadAll && firstPage.totalPages > 1) {
+          for (let nextPage = 2; nextPage <= firstPage.totalPages; nextPage += 1) {
+            const nextResponse = await getSuppliers({
+              bypassCache: bypassCacheRef.current,
+              order: 'desc',
+              orderBy: 'registered',
+              page: nextPage,
+              perPage,
+              status: 'approved',
+            }, controller.signal);
+            nextResponse.items.forEach((supplier) => suppliersById.set(supplier.id, supplier));
+          }
+        }
+
+        const response = {
+          items: [...suppliersById.values()],
+          total: firstPage.total,
+          totalPages: firstPage.totalPages,
+        };
         if (controller.signal.aborted) return;
         setSuppliers(response.items);
         setPage(1);
@@ -54,7 +78,7 @@ export function useSuppliers({ perPage = 6 }: UseSuppliersOptions = {}) {
 
     void load();
     return () => controller.abort();
-  }, [perPage, requestKey]);
+  }, [enabled, loadAll, perPage, requestKey]);
 
   const retry = useCallback(() => {
     setStatus('loading');
