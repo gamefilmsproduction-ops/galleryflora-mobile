@@ -21,10 +21,10 @@ export function BuyerDashboard() {
       <AccountHeader onLogout={() => void logout()} store={store} user={user} />
       <Text style={styles.heading}>{t('account.profileSummary')}</Text>
       <View style={styles.menu}>
-        <AccountMenuCard description={t('account.ordersPlaceholder')} disabled icon="receipt-outline" title={t('account.menu.orders')} />
-        <AccountMenuCard description={t('account.addressesPlaceholder')} disabled icon="location-outline" title={t('account.menu.addresses')} />
+        <AccountMenuCard description={t('account.ordersDescription')} icon="receipt-outline" onPress={() => router.push('/account/orders' as never)} title={t('account.menu.orders')} />
+        <AccountMenuCard description={t('account.addressesDescription')} icon="location-outline" onPress={() => router.push('/account/addresses' as never)} title={t('account.menu.addresses')} />
         <AccountMenuCard description={t('account.menu.favoritesDescription')} icon="heart-outline" onPress={() => router.push('/favorites')} title={t('account.menu.favorites')} />
-        <AccountMenuCard description={t('account.detailsPlaceholder')} disabled icon="person-circle-outline" title={t('account.menu.details')} />
+        <AccountMenuCard description={t('account.detailsDescription')} icon="person-circle-outline" onPress={() => router.push('/account/details' as never)} title={t('account.menu.details')} />
         <AccountMenuCard description={t('account.supportPlaceholder')} disabled icon="help-circle-outline" title={t('account.menu.support')} />
       </View>
     </Screen>

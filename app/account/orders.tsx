@@ -3,11 +3,13 @@ import { useState } from 'react';
 
 import type { VendorApiError, VendorOrderSummary, VendorTransitionAction } from '@/src/api/vendor';
 import { AccountRouteShell } from '@/src/components/account/AccountRouteShell';
+import { BuyerOrdersScreen } from '@/src/components/account/BuyerOrdersScreen';
 import { FulfillmentStatus } from '@/src/components/account/FulfillmentStatus';
 import { EmptyState } from '@/src/components/EmptyState';
 import { colors, layout, radius, shadows, spacing, typography } from '@/src/constants/theme';
 import { useVendorOrders } from '@/src/hooks/useVendorOrders';
 import { useI18n } from '@/src/i18n';
+import { useAuth } from '@/src/context/AuthContext';
 
 const ACTION_LABELS: Record<VendorTransitionAction, string> = {
   accept: 'Accept order',
@@ -80,7 +82,7 @@ function VendorOrderRow({ error, item, onAction, pending, t }: VendorOrderRowPro
 
 type Confirmation = { action: VendorTransitionAction; id: number; number: string };
 
-export default function AccountOrdersScreen() {
+export function VendorOrdersScreen() {
   const { t } = useI18n();
   const { error, hasMore, isLoadingMore, items, loadMore, refresh, rowErrors, status, transitionOrder, updatingId } = useVendorOrders();
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -124,6 +126,15 @@ export default function AccountOrdersScreen() {
       </Modal>
     </AccountRouteShell>
   );
+}
+
+function isVendor(user: ReturnType<typeof useAuth>['user']) {
+  return !!user && (user.accountType === 'vendor' || user.isVendor || user.roles.some((role) => ['seller', 'vendor'].includes(role.toLowerCase())));
+}
+
+export default function AccountOrdersScreen() {
+  const { user } = useAuth();
+  return user && isVendor(user) ? <VendorOrdersScreen /> : <BuyerOrdersScreen />;
 }
 
 const styles = StyleSheet.create({
