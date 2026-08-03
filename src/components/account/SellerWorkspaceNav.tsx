@@ -4,16 +4,16 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, layout, shadows, spacing, typography } from '@/src/constants/theme';
-import { useI18n } from '@/src/i18n';
+import { useI18n, type TranslationKey } from '@/src/i18n';
 
 export type SellerWorkspaceTab = 'dashboard' | 'products' | 'orders' | 'store' | 'more';
 
-const ITEMS: { key: SellerWorkspaceTab; icon: keyof typeof Ionicons.glyphMap; label: string; route: string }[] = [
-  { key: 'dashboard', icon: 'grid-outline', label: 'account.title', route: '/account' },
-  { key: 'products', icon: 'cube-outline', label: 'account.menu.products', route: '/account/products' },
-  { key: 'orders', icon: 'receipt-outline', label: 'account.menu.orders', route: '/account/orders' },
-  { key: 'store', icon: 'storefront-outline', label: 'account.menu.store', route: '/account/store' },
-  { key: 'more', icon: 'ellipsis-horizontal-circle-outline', label: 'account.menu.settings', route: '/account/settings' },
+const ITEMS: { key: SellerWorkspaceTab; icon: keyof typeof Ionicons.glyphMap; labelKey?: TranslationKey; visibleLabel?: string; accessibilityLabel: string; route: string }[] = [
+  { key: 'dashboard', icon: 'grid-outline', visibleLabel: 'Panel', accessibilityLabel: 'Seller dashboard', route: '/account' },
+  { key: 'products', icon: 'cube-outline', labelKey: 'account.menu.products', accessibilityLabel: 'Vendor products', route: '/account/products' },
+  { key: 'orders', icon: 'receipt-outline', labelKey: 'account.menu.orders', accessibilityLabel: 'Vendor orders', route: '/account/orders' },
+  { key: 'store', icon: 'storefront-outline', visibleLabel: 'Store', accessibilityLabel: 'Store profile', route: '/account/store' },
+  { key: 'more', icon: 'ellipsis-horizontal-circle-outline', visibleLabel: 'More', accessibilityLabel: 'More seller options', route: '/account/settings' },
 ];
 
 export function SellerWorkspaceNav({ active }: { active: SellerWorkspaceTab }) {
@@ -21,9 +21,9 @@ export function SellerWorkspaceNav({ active }: { active: SellerWorkspaceTab }) {
   const { t } = useI18n();
   return <View style={[styles.bar, { paddingBottom: Math.max(bottom, spacing.xs) }]}>{ITEMS.map((item) => {
     const selected = item.key === active;
-    return <Pressable accessibilityLabel={t(item.label as never)} accessibilityRole="tab" accessibilityState={{ selected }} key={item.key} onPress={() => router.replace(item.route as never)} style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
+    return <Pressable accessibilityLabel={item.accessibilityLabel} accessibilityRole="tab" accessibilityState={{ selected }} key={item.key} onPress={() => router.replace(item.route as never)} style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
       <Ionicons color={selected ? colors.primaryDark : colors.mutedText} name={item.icon} size={20} />
-      <Text numberOfLines={1} style={[styles.label, selected && styles.selectedLabel]}>{t(item.label as never)}</Text>
+      <Text numberOfLines={1} style={[styles.label, selected && styles.selectedLabel]}>{item.visibleLabel ?? (item.labelKey ? t(item.labelKey) : '')}</Text>
     </Pressable>;
   })}</View>;
 }
