@@ -14,16 +14,10 @@ type StatusTone = {
 
 const statusTones: Record<string, StatusTone> = {
   accepted: { backgroundColor: colors.primarySoft, color: colors.primaryDark, label: 'Accepted' },
-  cancelled: { backgroundColor: colors.dangerSoft, color: colors.danger, label: 'Cancelled' },
-  canceled: { backgroundColor: colors.dangerSoft, color: colors.danger, label: 'Cancelled' },
-  completed: { backgroundColor: colors.primarySoft, color: colors.primaryDark, label: 'Completed' },
   handed_to_delivery: { backgroundColor: colors.primarySoft, color: colors.primaryDark, label: 'Handed to delivery' },
   new: { backgroundColor: colors.accentSoft, color: colors.accent, label: 'New' },
-  pending: { backgroundColor: colors.accentSoft, color: colors.accent, label: 'New' },
   preparing: { backgroundColor: colors.primarySoft, color: colors.primaryDark, label: 'Preparing' },
-  processing: { backgroundColor: colors.primarySoft, color: colors.primaryDark, label: 'Processing' },
-  ready: { backgroundColor: colors.primarySoft, color: colors.primaryDark, label: 'Ready' },
-  ready_for_dispatch: { backgroundColor: colors.primarySoft, color: colors.primaryDark, label: 'Ready' },
+  ready_for_dispatch: { backgroundColor: colors.primarySoft, color: colors.primaryDark, label: 'Ready for dispatch' },
 };
 
 function normalizeStatus(value: string) {

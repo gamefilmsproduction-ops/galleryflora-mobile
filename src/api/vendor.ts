@@ -2,6 +2,12 @@ import { Platform } from 'react-native';
 
 import { config } from '@/src/constants/config';
 
+export type VendorFulfillmentState = 'new' | 'accepted' | 'preparing' | 'ready_for_dispatch' | 'handed_to_delivery';
+export type VendorTransitionAction = 'accept' | 'start_preparing' | 'mark_ready' | 'hand_to_delivery';
+
+const FULFILLMENT_STATES: readonly VendorFulfillmentState[] = ['new', 'accepted', 'preparing', 'ready_for_dispatch', 'handed_to_delivery'];
+const TRANSITION_ACTIONS: readonly VendorTransitionAction[] = ['accept', 'start_preparing', 'mark_ready', 'hand_to_delivery'];
+
 export type VendorProductSummary = {
   date: string | null;
   id: number;
@@ -26,12 +32,13 @@ export type VendorOrderLineSummary = {
 };
 
 export type VendorOrderSummary = {
+  allowedNextAction: VendorTransitionAction | null;
   currency: string | null;
   date: string | null;
   id: number;
   lineItems: VendorOrderLineSummary[];
   number: string;
-  status: string;
+  status: VendorFulfillmentState;
   total: string | null;
 };
 
@@ -77,6 +84,21 @@ function parseItemArray(value: unknown): unknown[] {
   return [];
 }
 
+function normalizeDate(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const date = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}(?:T|\s)/.test(date) || !Number.isFinite(Date.parse(date))) return null;
+  return date;
+}
+
+function normalizeFulfillmentState(value: unknown): VendorFulfillmentState | null {
+  return typeof value === 'string' && (FULFILLMENT_STATES as readonly string[]).includes(value) ? value as VendorFulfillmentState : null;
+}
+
+function normalizeTransitionAction(value: unknown): VendorTransitionAction | null {
+  return typeof value === 'string' && (TRANSITION_ACTIONS as readonly string[]).includes(value) ? value as VendorTransitionAction : null;
+}
+
 function normalizeProduct(value: unknown): VendorProductSummary | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
@@ -107,10 +129,12 @@ function normalizeOrder(value: unknown): VendorOrderSummary | null {
   const id = Number(raw.id);
   if (!Number.isInteger(id) || id <= 0 || typeof raw.number !== 'string') return null;
   const lineItems = Array.isArray(raw.lineItems) ? raw.lineItems : Array.isArray(raw.line_items) ? raw.line_items : [];
-  const fulfillmentState = typeof raw.fulfillment_state === 'string' ? raw.fulfillment_state : null;
+  const fulfillmentState = normalizeFulfillmentState(raw.fulfillment_state) ?? normalizeFulfillmentState(raw.status);
+  if (!fulfillmentState) return null;
   return {
+    allowedNextAction: normalizeTransitionAction(raw.allowed_next_action),
     currency: typeof raw.currency === 'string' ? raw.currency : null,
-    date: typeof raw.date === 'string' ? raw.date : null,
+    date: normalizeDate(raw.date),
     id,
     lineItems: lineItems.flatMap((item) => {
       if (!item || typeof item !== 'object') return [];
@@ -124,7 +148,7 @@ function normalizeOrder(value: unknown): VendorOrderSummary | null {
       }];
     }),
     number: raw.number,
-    status: fulfillmentState ?? (typeof raw.status === 'string' ? raw.status : 'unknown'),
+    status: fulfillmentState,
     total: typeof raw.vendor_total === 'string' ? raw.vendor_total : typeof raw.total === 'string' ? raw.total : null,
   };
 }
@@ -136,7 +160,7 @@ async function getVendorPage(token: string | null, resource: 'orders' | 'product
   signal?.addEventListener('abort', abortFromCaller, { once: true });
   const timeout = setTimeout(() => controller.abort(), config.apiTimeoutMs);
   try {
-    const response = await fetch(vendorUrl(resource, page, perPage), {
+      const response = await fetch(vendorUrl(resource, page, perPage, availability), {
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
       signal: controller.signal,
     });
@@ -186,4 +210,27 @@ export async function updateVendorProductAvailability(token: string | null, id: 
 
 export function getVendorOrders(token: string | null, page = 1, perPage = 12, signal?: AbortSignal) {
   return getVendorPage(token, 'orders', page, perPage, signal) as Promise<VendorPage<VendorOrderSummary>>;
+}
+
+export async function transitionVendorOrder(token: string | null, id: number, action: VendorTransitionAction, signal?: AbortSignal): Promise<VendorOrderSummary> {
+  if (!token) throw new VendorApiError('unauthorized', 401);
+  if (!Number.isInteger(id) || id < 1 || !TRANSITION_ACTIONS.includes(action)) throw new VendorApiError('invalid', 400);
+  const url = Platform.OS === 'web'
+    ? `/api/galleryflora/vendor/orders/${id}/transition`
+    : `${new URL(config.apiBaseUrl).origin}/wp-json/galleryflora/v1/vendor/orders/${id}/transition`;
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action }),
+      signal,
+    });
+    if (!response.ok) throw new VendorApiError(response.status === 401 ? 'unauthorized' : response.status === 403 ? 'forbidden' : response.status >= 500 ? 'unavailable' : 'invalid', response.status);
+    const order = normalizeOrder(await response.json());
+    if (!order) throw new VendorApiError('invalid', response.status);
+    return order;
+  } catch (error: unknown) {
+    if (error instanceof VendorApiError) throw error;
+    throw new VendorApiError('unavailable');
+  }
 }

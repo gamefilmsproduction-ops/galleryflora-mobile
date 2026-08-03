@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { getVendorOrders, VendorApiError, type VendorOrderSummary } from '@/src/api/vendor';
+import { getVendorOrders, transitionVendorOrder, VendorApiError, type VendorOrderSummary, type VendorTransitionAction } from '@/src/api/vendor';
 import { useAuth } from '@/src/context/AuthContext';
 
 type VendorListStatus = 'loading' | 'success' | 'empty' | 'error' | 'unauthorized';
@@ -14,6 +14,8 @@ export function useVendorOrders(perPage = 12) {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<number, VendorApiError>>({});
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -24,6 +26,7 @@ export function useVendorOrders(perPage = 12) {
       setTotal(0);
       setTotalPages(0);
       setError(null);
+      setRowErrors({});
       if (!token || !user) {
         setStatus('unauthorized');
         return;
@@ -46,6 +49,27 @@ export function useVendorOrders(perPage = 12) {
   }, [perPage, refreshKey, token, user]);
 
   const refresh = useCallback(() => setRefreshKey((key) => key + 1), []);
+  const transitionOrder = useCallback(async (orderId: number, action: VendorTransitionAction) => {
+    if (!token || updatingId !== null || !Number.isInteger(orderId) || orderId < 1) return null;
+    setUpdatingId(orderId);
+    setRowErrors((current) => {
+      const next = { ...current };
+      delete next[orderId];
+      return next;
+    });
+    try {
+      const updated = await transitionVendorOrder(token, orderId, action);
+      setItems((current) => current.map((item) => item.id === updated.id ? updated : item));
+      return updated;
+    } catch (cause: unknown) {
+      const nextError = cause instanceof VendorApiError ? cause : new VendorApiError('unavailable');
+      setRowErrors((current) => ({ ...current, [orderId]: nextError }));
+      if (nextError.status === 409) refresh();
+      return null;
+    } finally {
+      setUpdatingId(null);
+    }
+  }, [refresh, token, updatingId]);
   const loadMore = useCallback(async () => {
     if (!token || isLoadingMore || status !== 'success' || page >= totalPages) return;
     const nextPage = page + 1;
@@ -67,5 +91,5 @@ export function useVendorOrders(perPage = 12) {
     }
   }, [isLoadingMore, page, perPage, status, token, totalPages]);
 
-  return { error, hasMore: page > 0 && page < totalPages, isLoadingMore, items, loadMore, refresh, status, total };
+  return { error, hasMore: page > 0 && page < totalPages, isLoadingMore, items, loadMore, refresh, rowErrors, status, total, transitionOrder, updatingId };
 }

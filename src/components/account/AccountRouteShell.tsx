@@ -15,6 +15,7 @@ type AccountRole = 'buyer' | 'vendor';
 type AccountRouteShellProps = {
   children?: ReactNode;
   descriptionKey: TranslationKey;
+  hideDescription?: boolean;
   requiredRole?: AccountRole;
   titleKey: TranslationKey;
   workspaceTab?: SellerWorkspaceTab;
@@ -24,7 +25,7 @@ function isVendor(user: AuthenticatedUser) {
   return user.accountType === 'vendor' || user.isVendor || user.roles.some((role) => ['seller', 'vendor'].includes(role.toLowerCase()));
 }
 
-export function AccountRouteShell({ children, descriptionKey, requiredRole, titleKey, workspaceTab = 'more' }: AccountRouteShellProps) {
+export function AccountRouteShell({ children, descriptionKey, hideDescription = false, requiredRole, titleKey, workspaceTab = 'more' }: AccountRouteShellProps) {
   const { isAuthenticated, isLoading, user } = useAuth();
   const { t } = useI18n();
 
@@ -51,7 +52,7 @@ export function AccountRouteShell({ children, descriptionKey, requiredRole, titl
 
   return (
     <Screen bottomBar={isVendor(user) ? <SellerWorkspaceNav active={workspaceTab} /> : undefined}>
-      <AccountScreenHeader showBack subtitleKey={descriptionKey} titleKey={titleKey} />
+      <AccountScreenHeader showBack subtitleKey={hideDescription ? undefined : descriptionKey} titleKey={titleKey} />
       {children}
     </Screen>
   );

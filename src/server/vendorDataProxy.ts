@@ -2,6 +2,9 @@ import { config } from '@/src/constants/config';
 
 export type VendorResource = 'orders' | 'products';
 
+const FULFILLMENT_STATES = ['new', 'accepted', 'preparing', 'ready_for_dispatch', 'handed_to_delivery'] as const;
+const TRANSITION_ACTIONS = ['accept', 'start_preparing', 'mark_ready', 'hand_to_delivery'] as const;
+
 type JsonRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -15,6 +18,12 @@ function readString(value: unknown): string | null {
 function readNumber(value: unknown): number | null {
   const number = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function readSafeDate(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const date = value.trim();
+  return /^\d{4}-\d{2}-\d{2}(?:T|\s)/.test(date) && Number.isFinite(Date.parse(date)) ? date : null;
 }
 
 function readPageValue(body: unknown, key: string, fallback: number): number {
@@ -80,14 +89,18 @@ function normalizeLineItem(lineItem: JsonRecord) {
 function normalizeOrder(order: JsonRecord) {
   const id = readNumber(order.id);
   if (!id || !Number.isInteger(id)) return null;
+  const fulfillmentState = readString(order.fulfillment_state) ?? readString(order.status);
+  if (!fulfillmentState || !(FULFILLMENT_STATES as readonly string[]).includes(fulfillmentState)) return null;
+  const allowedNextAction = readString(order.allowed_next_action);
   const rawLineItems = Array.isArray(order.line_items) ? order.line_items : Array.isArray(order.lineItems) ? order.lineItems : [];
   return {
+    allowed_next_action: allowedNextAction && (TRANSITION_ACTIONS as readonly string[]).includes(allowedNextAction) ? allowedNextAction : null,
     currency: readString(order.currency),
-    date: readString(order.date_created),
+    date: readSafeDate(order.date_created) ?? readSafeDate(order.date),
     id,
     lineItems: rawLineItems.map((item) => (isRecord(item) ? normalizeLineItem(item) : null)).filter(Boolean),
     number: readString(order.number) ?? String(id),
-    status: readString(order.fulfillment_state) ?? readString(order.status) ?? 'unknown',
+    status: fulfillmentState,
     total: readString(order.vendor_total) ?? readString(order.total),
   };
 }
@@ -195,4 +208,39 @@ export async function proxyVendorAvailability(request: Request): Promise<Respons
   } catch {
     return Response.json({ message: 'GalleryFlora vendor data is unavailable.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 502 });
   } finally { clearTimeout(timeout); }
+}
+
+export async function proxyVendorOrderTransition(request: Request): Promise<Response> {
+  if (request.method !== 'POST') return methodNotAllowed();
+  const authorization = request.headers.get('authorization');
+  if (!authorization || !/^Bearer\s+\S+$/i.test(authorization)) return Response.json({ message: 'Authentication required.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 401 });
+  const match = new URL(request.url).pathname.match(/\/orders\/(\d+)\/transition$/);
+  const id = match ? Number(match[1]) : 0;
+  if (!Number.isInteger(id) || id < 1) return Response.json({ message: 'Invalid order ID.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 400 });
+  let body: unknown;
+  try { body = await request.json(); } catch { body = null; }
+  if (!isRecord(body) || Object.keys(body).length !== 1 || typeof body.action !== 'string' || !(TRANSITION_ACTIONS as readonly string[]).includes(body.action)) {
+    return Response.json({ message: 'A supported action is required.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 400 });
+  }
+  const upstreamUrl = new URL(`/wp-json/galleryflora/v1/vendor/orders/${id}/transition`, new URL(config.apiBaseUrl).origin);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.apiTimeoutMs);
+  try {
+    const response = await fetch(upstreamUrl, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: authorization },
+      body: JSON.stringify({ action: body.action }),
+      signal: controller.signal,
+    });
+    if (!response.ok) return Response.json({ message: response.status === 409 ? 'Order status changed. Refresh and try again.' : errorMessage(response.status) }, { headers: { 'Cache-Control': 'private, no-store' }, status: response.status });
+    const payload: unknown = await response.json();
+    if (!isRecord(payload)) return Response.json({ message: 'Vendor order response was invalid.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 502 });
+    const normalized = normalizeOrder(payload);
+    if (!normalized) return Response.json({ message: 'Vendor order response was invalid.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 502 });
+    return Response.json(normalized, { headers: { 'Cache-Control': 'private, no-store' }, status: 200 });
+  } catch {
+    return Response.json({ message: controller.signal.aborted ? 'GalleryFlora vendor data timed out.' : 'GalleryFlora vendor data is unavailable.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 502 });
+  } finally {
+    clearTimeout(timeout);
+  }
 }

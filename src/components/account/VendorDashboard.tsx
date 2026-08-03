@@ -199,7 +199,7 @@ export function VendorDashboard() {
       )}
 
       <View style={styles.sectionHeader}>
-        <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorOrders')}</Text><Text style={styles.sectionSubtitle}>{t('account.ordersReadOnlyDescription')}</Text></View>
+        <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorOrders')}</Text><Text style={styles.sectionSubtitle}>Manage and track your wholesale orders.</Text></View>
         <Pressable accessibilityRole="button" onPress={openOrders} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.orders')}</Text></Pressable>
       </View>
 
