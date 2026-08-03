@@ -44,7 +44,7 @@ function VendorProductRow({ item, itemError, onToggle, pending, t }: { item: Ven
           </View>
         </View>
       </Pressable>
-      <ProductAvailabilitySwitch enabled={item.enabled} onChange={onToggle} pending={pending} toggleAllowed={item.toggleAllowed} />
+      <ProductAvailabilitySwitch accessibilityLabel={typeof item.enabled === 'boolean' ? `${item.enabled ? 'Hide' : 'Show'} ${item.name} in marketplace` : `Change availability for ${item.name}`} enabled={item.enabled} onChange={onToggle} pending={pending} toggleAllowed={item.toggleAllowed} />
       {itemError ? <Text style={styles.itemError}>Availability could not be updated.</Text> : null}
     </View>
   );
@@ -60,7 +60,7 @@ export default function AccountProductsScreen() {
         <Text style={styles.managementText}>Manage which products are visible in the marketplace.</Text>
         {status === 'error' || status === 'unauthorized' ? <Pressable accessibilityRole="button" onPress={refresh} style={styles.refresh}><Text style={styles.refreshText}>{t('common.retry')}</Text></Pressable> : null}
       </View>
-      <ScrollView contentContainerStyle={styles.filters} horizontal showsHorizontalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.filters} horizontal showsHorizontalScrollIndicator={false} style={styles.filtersScroll}>
         {(['all', 'active', 'disabled', 'out_of_stock'] as VendorAvailabilityFilter[]).map((filter) => (
           <Pressable key={filter} onPress={() => setAvailability(filter)} style={[styles.filter, availability === filter && styles.filterActive]}>
             <Text style={[styles.filterText, availability === filter && styles.filterTextActive]}>{filter === 'out_of_stock' ? t('account.outOfStock') : filter === 'all' ? 'All' : filter === 'active' ? 'Active' : 'Disabled'}</Text>
@@ -79,8 +79,9 @@ export default function AccountProductsScreen() {
 const styles = StyleSheet.create({
   managementHeader: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between', marginTop: spacing.md },
   managementText: { ...typography.caption, color: colors.mutedText, flex: 1 },
-  filters: { gap: spacing.xs, marginTop: spacing.md, paddingRight: spacing.md },
-  filter: { borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  filtersScroll: { flexGrow: 0, height: 40, marginTop: spacing.md },
+  filters: { alignItems: 'center', gap: spacing.xs, paddingRight: spacing.md },
+  filter: { alignItems: 'center', borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, height: 36, justifyContent: 'center', paddingHorizontal: spacing.md },
   filterActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   filterText: { ...typography.caption, color: colors.text },
   filterTextActive: { color: colors.surface },
