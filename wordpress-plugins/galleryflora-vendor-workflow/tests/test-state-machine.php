@@ -50,12 +50,21 @@ final class GFVW_Test_Dokan {
 }
 
 final class GFVW_Test_Order extends WC_Order {
-	private $meta = array();
-	public function get_parent_id() { return (int) ( $GLOBALS['gfvw_test_parent_id'] ?? 200001 ); }
-	public function get_id() { return 100001; }
-	public function get_order_number() { return 'TEST-100001'; }
+	private $id;
+	private $parent_id;
+	private $status;
+	private $meta;
+	public function __construct( $id = 100001, $parent_id = 200001, $status = 'processing', $meta = array() ) {
+		$this->id = $id;
+		$this->parent_id = $parent_id;
+		$this->status = $status;
+		$this->meta = $meta;
+	}
+	public function get_parent_id() { return (int) $this->parent_id; }
+	public function get_id() { return $this->id; }
+	public function get_order_number() { return 'TEST-' . $this->id; }
 	public function get_date_created() { return new GFVW_Test_Date(); }
-	public function get_status() { return 'processing'; }
+	public function get_status() { return $this->status; }
 	public function get_currency() { return 'EUR'; }
 	public function get_total() { return '25.00'; }
 	public function get_items() { return array( 19 => new GFVW_Test_Item() ); }
@@ -93,14 +102,20 @@ if ( ! function_exists( 'dokan_is_user_seller' ) ) {
 	function dokan_is_user_seller( $user_id ) { return 42 === (int) $user_id; }
 }
 if ( ! function_exists( 'dokan_is_sub_order' ) ) {
-	function dokan_is_sub_order( $order ) { return (bool) ( $GLOBALS['gfvw_test_suborder'] ?? false ) && $order instanceof WC_Order; }
+	function dokan_is_sub_order( $order ) {
+		if ( false === ( $GLOBALS['gfvw_test_suborder_helper_available'] ?? true ) ) {
+			throw new RuntimeException( 'synthetic unavailable helper' );
+		}
+		return (bool) ( $GLOBALS['gfvw_test_suborder'] ?? false ) && $order instanceof WC_Order;
+	}
 }
 if ( ! function_exists( 'dokan_get_seller_id_by_order' ) ) {
 	function dokan_get_seller_id_by_order( $order ) { return $order instanceof WC_Order ? (int) ( $GLOBALS['gfvw_test_resolved_vendor'] ?? 0 ) : 0; }
 }
 if ( ! function_exists( 'dokan_is_seller_has_order' ) ) {
 	function dokan_is_seller_has_order( $vendor_id, $order_id ) {
-		return 42 === (int) $vendor_id && 100001 === (int) $order_id && (bool) ( $GLOBALS['gfvw_test_seller_owns'] ?? false );
+		$owned_ids = $GLOBALS['gfvw_test_owned_order_ids'] ?? array( 100001 );
+		return 42 === (int) $vendor_id && in_array( (int) $order_id, array_map( 'intval', $owned_ids ), true ) && (bool) ( $GLOBALS['gfvw_test_seller_owns'] ?? false );
 	}
 }
 if ( ! function_exists( 'dokan_get_seller_orders' ) ) {
@@ -178,13 +193,15 @@ $fail( array_keys( $normalized ) === array( 'id', 'number', 'date', 'woo_status'
 $fail( array_keys( $normalized['line_items'][0] ) === array( 'id', 'product_id', 'name', 'quantity', 'total' ), 'normalized line item fields are allowlisted' );
 $fail( $normalized['fulfillment_state'] === 'accepted' && $normalized['allowed_next_action'] === 'start_preparing', 'normalized state and next action are persisted safely' );
 
-$test_order = new GFVW_Test_Order();
+$test_order = new GFVW_Test_Order( 100001, 200001 );
 $modern = new GFVW_Test_Dokan_Order_Service( array( 100001 ) );
 $GLOBALS['gfvw_test_order'] = $test_order;
 $GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( $modern );
 $GLOBALS['gfvw_test_suborder'] = true;
+$GLOBALS['gfvw_test_suborder_helper_available'] = true;
 $GLOBALS['gfvw_test_resolved_vendor'] = 42;
 $GLOBALS['gfvw_test_seller_owns'] = true;
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100001 );
 $GLOBALS['gfvw_test_fallback_used'] = false;
 $service = new GFVW_Order_Service();
 $listed = $service->list_orders( 42, 2, 12 );
@@ -206,24 +223,102 @@ $GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Ser
 $unknown_shape = $service->list_orders( 42, 1, 12 );
 $fail( is_wp_error( $unknown_shape ) && $unknown_shape->get_error_code() === 'gfvw_dependencies_unavailable', 'unknown listing result shape fails closed' );
 
-$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100001 ) ) );
-$GLOBALS['gfvw_test_parent_id'] = 0;
-$no_parent = $service->list_orders( 42, 1, 12 );
-$fail( ! is_wp_error( $no_parent ) && count( $no_parent['orders'] ) === 0, 'positive parent_id is required' );
-$GLOBALS['gfvw_test_parent_id'] = 200001;
+$top_order = new GFVW_Test_Order( 100002, 0 );
+$GLOBALS['gfvw_test_order'] = $top_order;
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100002 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100002 );
 $GLOBALS['gfvw_test_suborder'] = false;
-$no_suborder = $service->list_orders( 42, 1, 12 );
-$fail( ! is_wp_error( $no_suborder ) && count( $no_suborder['orders'] ) === 0, 'suborder helper must approve the order' );
+$GLOBALS['gfvw_test_resolved_vendor'] = 42;
+$GLOBALS['gfvw_test_seller_owns'] = true;
+$top_listed = $service->list_orders( 42, 1, 12 );
+$fail( ! is_wp_error( $top_listed ) && count( $top_listed['orders'] ) === 1, 'valid single-vendor top-level order is listed' );
+$fail( $top_listed['orders'][0]['fulfillment_state'] === 'new', 'top-level order defaults to new fulfillment state' );
+$fail( $top_order instanceof WC_Order, 'WC_Order subclass is accepted' );
+$top_status = $top_order->get_status();
+$top_transitions = array( 'accept', 'start_preparing', 'mark_ready', 'hand_to_delivery' );
+foreach ( $top_transitions as $top_action ) {
+	$top_transition = $service->transition( 100002, 42, $top_action );
+	$fail( ! is_wp_error( $top_transition ), 'single-vendor top-level transition ' . $top_action . ' succeeds' );
+}
+$fail( $top_order->get_meta( GFVW_Order_Service::FULFILLMENT_META, true ) === 'handed_to_delivery', 'top-level order completes the fulfillment chain' );
+$fail( $top_order->get_status() === $top_status, 'top-level fulfillment does not modify WooCommerce core status' );
+
+$parent_with_suborders = new GFVW_Test_Order( 100003, 0, 'on-hold', array( 'has_sub_order' => true ) );
+$GLOBALS['gfvw_test_order'] = $parent_with_suborders;
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100003 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100003 );
+$GLOBALS['gfvw_test_suborder'] = false;
+$GLOBALS['gfvw_test_resolved_vendor'] = 42;
+$GLOBALS['gfvw_test_seller_owns'] = true;
+$parent_listing = $service->list_orders( 42, 1, 12 );
+$fail( ! is_wp_error( $parent_listing ) && count( $parent_listing['orders'] ) === 0, 'top-level multi-vendor parent is rejected from listing' );
+$parent_transition = $service->transition( 100003, 42, 'accept' );
+$fail( is_wp_error( $parent_transition ) && $parent_transition->get_error_code() === 'gfvw_order_not_found', 'top-level multi-vendor parent is rejected from transition' );
+
+$foreign_top_order = new GFVW_Test_Order( 100004, 0 );
+$GLOBALS['gfvw_test_order'] = $foreign_top_order;
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100004 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100004 );
+$GLOBALS['gfvw_test_suborder'] = false;
+$GLOBALS['gfvw_test_resolved_vendor'] = 7;
+$GLOBALS['gfvw_test_seller_owns'] = true;
+$foreign_top = $service->list_orders( 42, 1, 12 );
+$fail( ! is_wp_error( $foreign_top ) && count( $foreign_top['orders'] ) === 0, 'foreign vendor top-level order is rejected' );
+
+$unresolved_top_order = new GFVW_Test_Order( 100005, 0 );
+$GLOBALS['gfvw_test_order'] = $unresolved_top_order;
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100005 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100005 );
+$GLOBALS['gfvw_test_resolved_vendor'] = 0;
+$GLOBALS['gfvw_test_seller_owns'] = true;
+$unresolved_top = $service->list_orders( 42, 1, 12 );
+$fail( ! is_wp_error( $unresolved_top ) && count( $unresolved_top['orders'] ) === 0, 'seller resolver returning zero is rejected' );
+
+$unowned_top_order = new GFVW_Test_Order( 100006, 0 );
+$GLOBALS['gfvw_test_order'] = $unowned_top_order;
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100006 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100006 );
+$GLOBALS['gfvw_test_resolved_vendor'] = 42;
+$GLOBALS['gfvw_test_seller_owns'] = false;
+$unowned_top = $service->list_orders( 42, 1, 12 );
+$fail( ! is_wp_error( $unowned_top ) && count( $unowned_top['orders'] ) === 0, 'seller ownership helper false is rejected' );
+
+$GLOBALS['gfvw_test_order'] = new GFVW_Test_Order( 100007, 0 );
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100007 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100007 );
+$GLOBALS['gfvw_test_resolved_vendor'] = 42;
+$GLOBALS['gfvw_test_seller_owns'] = true;
+$GLOBALS['gfvw_test_suborder_helper_available'] = false;
+$missing_helper = $service->list_orders( 42, 1, 12 );
+$fail( ! is_wp_error( $missing_helper ) && count( $missing_helper['orders'] ) === 0, 'unavailable Dokan sub-order helper fails closed' );
+$GLOBALS['gfvw_test_suborder_helper_available'] = true;
+
+$resolver_only_order = new GFVW_Test_Order( 100008, 200001 );
+$GLOBALS['gfvw_test_order'] = $resolver_only_order;
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100008 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100008 );
 $GLOBALS['gfvw_test_suborder'] = true;
 $GLOBALS['gfvw_test_resolved_vendor'] = 7;
+$GLOBALS['gfvw_test_seller_owns'] = true;
 $resolver_only = $service->list_orders( 42, 1, 12 );
 $fail( ! is_wp_error( $resolver_only ) && count( $resolver_only['orders'] ) === 0, 'resolver success alone is insufficient' );
+
+$ownership_only_order = new GFVW_Test_Order( 100009, 200001 );
+$GLOBALS['gfvw_test_order'] = $ownership_only_order;
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100009 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100009 );
+$GLOBALS['gfvw_test_suborder'] = true;
 $GLOBALS['gfvw_test_resolved_vendor'] = 42;
 $GLOBALS['gfvw_test_seller_owns'] = false;
 $ownership_only = $service->list_orders( 42, 1, 12 );
 $fail( ! is_wp_error( $ownership_only ) && count( $ownership_only['orders'] ) === 0, 'seller ownership success is required alongside resolver success' );
-$GLOBALS['gfvw_test_seller_owns'] = true;
 
+$GLOBALS['gfvw_test_order'] = $test_order;
+$GLOBALS['gfvw_test_dokan'] = new GFVW_Test_Dokan( new GFVW_Test_Dokan_Order_Service( array( 100001 ) ) );
+$GLOBALS['gfvw_test_owned_order_ids'] = array( 100001 );
+$GLOBALS['gfvw_test_suborder'] = true;
+$GLOBALS['gfvw_test_resolved_vendor'] = 42;
+$GLOBALS['gfvw_test_seller_owns'] = true;
 $woo_status = $test_order->get_status();
 $transition = $service->transition( 100001, 42, 'accept' );
 $fail( ! is_wp_error( $transition ) && $test_order->get_status() === $woo_status, 'fulfillment transition does not modify WooCommerce core status' );

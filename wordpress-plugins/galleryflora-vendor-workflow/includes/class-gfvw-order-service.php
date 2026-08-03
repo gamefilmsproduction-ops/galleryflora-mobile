@@ -102,23 +102,15 @@ final class GFVW_Order_Service {
 		if ( $order_id < 1 ) {
 			return GFVW_Response_Normalizer::error( 'gfvw_invalid_order_id', 'Invalid order ID.', 400 );
 		}
-		$order = wc_get_order( $order_id );
-		if ( ! $order || ! is_object( $order ) ) {
+		try {
+			$order = wc_get_order( $order_id );
+		} catch ( \Throwable $error ) {
+			$order = null;
+		}
+		if ( ! $order || ! is_object( $order ) || ! class_exists( '\\WC_Order' ) || ! ( $order instanceof \WC_Order ) ) {
 			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
 		}
-		$parent_id = method_exists( $order, 'get_parent_id' ) ? absint( $order->get_parent_id() ) : 0;
-		if ( $parent_id < 1 ) {
-			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
-		}
-		if ( ! $this->verify_suborder_helper( $order ) ) {
-			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
-		}
-
-		$resolved_vendor = $this->resolve_vendor_id( $order );
-		if ( ! $resolved_vendor || $resolved_vendor !== absint( $vendor_id ) ) {
-			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
-		}
-		if ( ! $this->verify_seller_order_helper( $resolved_vendor, $order_id ) ) {
+		if ( ! $this->classify_order_access( $order, $vendor_id ) ) {
 			return GFVW_Response_Normalizer::error( 'gfvw_order_not_found', 'Order not found.', 404 );
 		}
 		return $order;
@@ -217,13 +209,69 @@ final class GFVW_Order_Service {
 	private function verify_suborder_helper( $order ) {
 		$function = $this->find_function( array( 'dokan_is_sub_order', 'dokan_is_suborder', 'dokan_is_order_suborder' ) );
 		if ( ! $function ) {
-			return false;
+			return null;
 		}
 		try {
 			return (bool) call_user_func( $function, $order );
 		} catch ( \Throwable $error ) {
-			return false;
+			return null;
 		}
+	}
+
+	/**
+	 * Classify an already loaded order using one fail-closed ownership check.
+	 *
+	 * @return string|null vendor_suborder, single_vendor_order, or null when denied.
+	 */
+	private function classify_order_access( $order, $vendor_id ) {
+		$vendor_id = absint( $vendor_id );
+		if ( $vendor_id < 1 || ! class_exists( '\\WC_Order' ) || ! ( $order instanceof \WC_Order ) ) {
+			return null;
+		}
+		if ( ! $this->is_vendor_user( $vendor_id ) ) {
+			return null;
+		}
+		if ( ! method_exists( $order, 'get_id' ) || ! method_exists( $order, 'get_parent_id' ) || ! method_exists( $order, 'get_meta' ) || ! method_exists( $order, 'get_status' ) ) {
+			return null;
+		}
+
+		$order_id = absint( $order->get_id() );
+		if ( $order_id < 1 || 'trash' === sanitize_key( (string) $order->get_status() ) ) {
+			return null;
+		}
+
+		$resolved_vendor = $this->resolve_vendor_id( $order );
+		if ( $resolved_vendor < 1 || $resolved_vendor !== $vendor_id || ! $this->verify_seller_order_helper( $vendor_id, $order_id ) ) {
+			return null;
+		}
+
+		$sub_order = $this->verify_suborder_helper( $order );
+		if ( null === $sub_order ) {
+			return null;
+		}
+		$parent_id = absint( $order->get_parent_id() );
+		if ( $sub_order ) {
+			return $parent_id > 0 ? 'vendor_suborder' : null;
+		}
+		if ( $parent_id > 0 || $this->has_sub_order_meta( $order ) ) {
+			return null;
+		}
+		return 'single_vendor_order';
+	}
+
+	private function has_sub_order_meta( $order ) {
+		$value = $order->get_meta( 'has_sub_order', true );
+		if ( is_bool( $value ) ) {
+			return $value;
+		}
+		if ( is_numeric( $value ) ) {
+			return 0 !== (int) $value;
+		}
+		if ( is_string( $value ) ) {
+			$value = strtolower( trim( $value ) );
+			return '' !== $value && ! in_array( $value, array( '0', 'false', 'no', 'off' ), true );
+		}
+		return ! empty( $value );
 	}
 
 	private function modern_order_service() {
