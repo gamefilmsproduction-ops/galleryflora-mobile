@@ -5,7 +5,19 @@ Read the exact versioned docs at https://docs.expo.dev/versions/v57.0.0/ before 
 ## Codex safety guardrail
 
 - Work only inside the current galleryflora-mobile repository.
-- Never access or modify parent, sibling or WordPress directories.
+- Never access or modify parent or sibling directories.
+
+Never access or modify live WordPress installations, Cloudways filesystems, public_html, credentials, uploads, backups, or other external server files.
+
+The only repository-owned WordPress path authorized for local development is:
+
+wordpress-plugins/galleryflora-vendor-workflow/**
+
+Within this exact path, local reading, editing, testing, staging, committing, and production ZIP building are permitted only when the user explicitly requests GalleryFlora plugin development.
+
+All other WordPress directories and plugin paths remain prohibited.
+
+No push, deployment, Cloudways access, WordPress installation, or Production mutation is permitted without explicit user approval.
 - Never use paths containing `../`.
 - Never run `git reset --hard`, `git clean`, force push, `rm -rf`, `Remove-Item -Recurse` or destructive commands.
 - Never run `npm audit fix --force`.
