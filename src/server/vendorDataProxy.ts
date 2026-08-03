@@ -40,14 +40,18 @@ function normalizeProduct(product: JsonRecord) {
   if (!id || !Number.isInteger(id)) return null;
   const images = Array.isArray(product.images) ? product.images : [];
   const firstImage = images.find(isRecord);
-  const inStock = typeof product.in_stock === 'boolean' ? product.in_stock : null;
+  const inStock = typeof product.in_stock === 'boolean' ? product.in_stock : product.stock_status === 'instock' ? true : product.stock_status === 'outofstock' ? false : null;
   return {
-    date: readString(product.date_created),
+    date: readString(product.date_created) ?? readString(product.date),
     id,
-    image: readString(firstImage?.src) ?? readString(firstImage?.url),
+    image: readString(product.image) ?? readString(firstImage?.src) ?? readString(firstImage?.url),
     isInStock: inStock,
     name: readString(product.name) ?? `Product ${id}`,
     price: readString(product.price) ?? readString(product.regular_price),
+    currency: readString(product.currency),
+    stockQuantity: readNumber(product.stock_quantity),
+    enabled: product.enabled !== false && product.status !== 'draft',
+    toggleAllowed: product.toggle_allowed !== false,
     slug: readString(product.slug),
     status: readString(product.status) ?? 'unknown',
     stockStatus: readString(product.stock_status) ?? (inStock === null ? 'unknown' : inStock ? 'instock' : 'outofstock'),
@@ -91,7 +95,7 @@ function errorMessage(status: number): string {
 }
 
 function methodNotAllowed() {
-  return Response.json({ message: 'Only read-only GET requests are supported.' }, {
+  return Response.json({ message: 'This vendor endpoint does not support that method.' }, {
     headers: { 'Cache-Control': 'private, no-store' },
     status: 405,
   });
@@ -112,11 +116,15 @@ export async function proxyVendorData(request: Request, resource: VendorResource
   const page = Math.max(1, Math.min(10000, Number(incomingUrl.searchParams.get('page')) || 1));
   const perPage = Math.max(1, Math.min(100, Number(incomingUrl.searchParams.get('per_page')) || 12));
   const upstreamPath = resource === 'products'
-    ? '/wp-json/dokan/v1/products'
+    ? '/wp-json/galleryflora/v1/vendor/products'
     : '/wp-json/galleryflora/v1/vendor/orders';
   const upstreamUrl = new URL(upstreamPath, new URL(config.apiBaseUrl).origin);
   upstreamUrl.searchParams.set('page', String(page));
   upstreamUrl.searchParams.set('per_page', String(perPage));
+  if (resource === 'products') {
+    const availability = incomingUrl.searchParams.get('availability');
+    if (availability && ['all', 'active', 'disabled', 'out_of_stock'].includes(availability)) upstreamUrl.searchParams.set('availability', availability);
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.apiTimeoutMs);
@@ -142,7 +150,7 @@ export async function proxyVendorData(request: Request, resource: VendorResource
     const headerTotalPages = headerTotalPagesValue ? Number(headerTotalPagesValue) : Number.NaN;
     const total = readPageValue(body, 'total', Number.isFinite(headerTotal) ? headerTotal : items.length);
     const totalPages = readPageValue(body, 'total_pages', Number.isFinite(headerTotalPages) ? headerTotalPages : items.length ? 1 : 0);
-    return Response.json({ items }, {
+    return Response.json({ items, total, total_pages: totalPages }, {
       headers: {
         'Cache-Control': 'private, no-store',
         'X-WP-Total': String(total),
@@ -159,4 +167,26 @@ export async function proxyVendorData(request: Request, resource: VendorResource
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export async function proxyVendorAvailability(request: Request): Promise<Response> {
+  if (request.method !== 'POST') return methodNotAllowed();
+  const authorization = request.headers.get('authorization');
+  if (!authorization || !/^Bearer\s+\S+$/i.test(authorization)) return Response.json({ message: 'Authentication required.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 401 });
+  const match = new URL(request.url).pathname.match(/\/products\/(\d+)\/availability$/);
+  const id = match ? Number(match[1]) : 0;
+  if (!Number.isInteger(id) || id < 1) return Response.json({ message: 'Invalid product ID.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 400 });
+  let body: unknown;
+  try { body = await request.json(); } catch { body = null; }
+  if (!isRecord(body) || Object.keys(body).length !== 1 || typeof body.enabled !== 'boolean') return Response.json({ message: 'A boolean enabled value is required.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 400 });
+  const upstreamUrl = new URL(`/wp-json/galleryflora/v1/vendor/products/${id}/availability`, new URL(config.apiBaseUrl).origin);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.apiTimeoutMs);
+  try {
+    const response = await fetch(upstreamUrl, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: authorization }, body: JSON.stringify(body), signal: controller.signal });
+    const payload = await response.json().catch(() => ({ message: errorMessage(response.status) }));
+    return Response.json(payload, { headers: { 'Cache-Control': 'private, no-store' }, status: response.status });
+  } catch {
+    return Response.json({ message: 'GalleryFlora vendor data is unavailable.' }, { headers: { 'Cache-Control': 'private, no-store' }, status: 502 });
+  } finally { clearTimeout(timeout); }
 }

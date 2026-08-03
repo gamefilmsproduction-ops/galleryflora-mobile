@@ -9,7 +9,7 @@ export default function AccountStoreScreen() {
   const { store } = useAuth();
   const { t } = useI18n();
   return (
-    <AccountRouteShell descriptionKey="account.storePlaceholder" requiredRole="vendor" titleKey="account.menu.store">
+    <AccountRouteShell descriptionKey="account.storePlaceholder" requiredRole="vendor" titleKey="account.menu.store" workspaceTab="store">
       <AccountMenuCard
         description={store ? store.name : t('account.noStore')}
         disabled={!store}

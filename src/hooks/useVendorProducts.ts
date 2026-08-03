@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { getVendorProducts, VendorApiError, type VendorProductSummary } from '@/src/api/vendor';
+import { getVendorProducts, updateVendorProductAvailability, VendorApiError, type VendorProductSummary } from '@/src/api/vendor';
 import { useAuth } from '@/src/context/AuthContext';
 
 type VendorListStatus = 'loading' | 'success' | 'empty' | 'error' | 'unauthorized';
 
-export function useVendorProducts(perPage = 12) {
+export type VendorAvailabilityFilter = 'all' | 'active' | 'disabled' | 'out_of_stock';
+
+export function useVendorProducts(perPage = 12, availability: VendorAvailabilityFilter = 'all') {
   const { token, user } = useAuth();
   const [items, setItems] = useState<VendorProductSummary[]>([]);
   const [status, setStatus] = useState<VendorListStatus>(token ? 'loading' : 'unauthorized');
@@ -29,7 +31,7 @@ export function useVendorProducts(perPage = 12) {
         return;
       }
       setStatus('loading');
-      const response = await getVendorProducts(token, 1, perPage, controller.signal);
+      const response = await getVendorProducts(token, 1, perPage, controller.signal, availability);
       if (controller.signal.aborted) return;
       const uniqueItems = response.items.filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index);
       setItems(uniqueItems);
@@ -44,7 +46,7 @@ export function useVendorProducts(perPage = 12) {
       setStatus(nextError.code === 'unauthorized' || nextError.code === 'forbidden' ? 'unauthorized' : 'error');
     });
     return () => controller.abort();
-  }, [perPage, refreshKey, token, user]);
+  }, [availability, perPage, refreshKey, token, user]);
 
   const refresh = useCallback(() => setRefreshKey((key) => key + 1), []);
   const loadMore = useCallback(async () => {
@@ -52,7 +54,7 @@ export function useVendorProducts(perPage = 12) {
     const nextPage = page + 1;
     setIsLoadingMore(true);
     try {
-      const response = await getVendorProducts(token, nextPage, perPage);
+      const response = await getVendorProducts(token, nextPage, perPage, undefined, availability);
       setItems((current) => {
         const byId = new Map(current.map((item) => [item.id, item]));
         response.items.forEach((item) => byId.set(item.id, item));
@@ -66,7 +68,20 @@ export function useVendorProducts(perPage = 12) {
     } finally {
       setIsLoadingMore(false);
     }
-  }, [isLoadingMore, page, perPage, status, token, totalPages]);
+  }, [availability, isLoadingMore, page, perPage, status, token, totalPages]);
 
-  return { error, hasMore: page > 0 && page < totalPages, isLoadingMore, items, loadMore, refresh, status, total };
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const toggleAvailability = useCallback(async (id: number, enabled: boolean) => {
+    if (!token || updatingId !== null) return;
+    setUpdatingId(id);
+    setError(null);
+    try {
+      const updated = await updateVendorProductAvailability(token, id, enabled);
+      if (updated) setItems((current) => current.map((item) => item.id === id ? updated : item));
+    } catch (cause: unknown) {
+      setError(cause instanceof VendorApiError ? cause : new VendorApiError('unavailable'));
+    } finally { setUpdatingId(null); }
+  }, [token, updatingId]);
+
+  return { error, hasMore: page > 0 && page < totalPages, isLoadingMore, items, loadMore, refresh, status, total, toggleAvailability, updatingId };
 }

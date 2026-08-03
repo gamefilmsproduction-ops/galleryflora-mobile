@@ -30,7 +30,7 @@ export default function AccountOrdersScreen() {
   const { t } = useI18n();
   const { error, hasMore, isLoadingMore, items, loadMore, refresh, status } = useVendorOrders();
   return (
-    <AccountRouteShell descriptionKey="account.ordersReadOnlyDescription" requiredRole="vendor" titleKey="account.menu.orders">
+    <AccountRouteShell descriptionKey="account.ordersReadOnlyDescription" requiredRole="vendor" titleKey="account.menu.orders" workspaceTab="orders">
       <View style={styles.toolbar}>
         <Text style={styles.readOnly}>{t('account.readOnly')}</Text>
         <Pressable accessibilityRole="button" onPress={refresh} style={styles.refresh}><Text style={styles.refreshText}>{t('common.retry')}</Text></Pressable>

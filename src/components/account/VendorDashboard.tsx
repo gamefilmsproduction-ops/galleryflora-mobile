@@ -11,6 +11,7 @@ import { Screen } from '@/src/components/Screen';
 import { AccountHeader } from '@/src/components/account/AccountHeader';
 import { AccountMenuCard } from '@/src/components/account/AccountMenuCard';
 import { AccountScreenHeader } from '@/src/components/account/AccountScreenHeader';
+import { SellerWorkspaceNav } from '@/src/components/account/SellerWorkspaceNav';
 import { FulfillmentStatus } from '@/src/components/account/FulfillmentStatus';
 import { colors, layout, radius, shadows, spacing, typography } from '@/src/constants/theme';
 import { useVendorOrders } from '@/src/hooks/useVendorOrders';
@@ -178,7 +179,7 @@ export function VendorDashboard() {
   const openSettings = () => router.push('/account/settings' as never);
 
   return (
-    <Screen style={styles.dashboardContent}>
+    <Screen bottomBar={<SellerWorkspaceNav active="dashboard" />} style={styles.dashboardContent}>
       <AccountScreenHeader showBack={false} titleKey="account.vendorPreview" />
       <AccountHeader onLogout={() => void logout()} onSettings={openSettings} store={store} user={user} />
 

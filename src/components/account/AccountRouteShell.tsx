@@ -5,6 +5,7 @@ import { EmptyState } from '@/src/components/EmptyState';
 import { Screen } from '@/src/components/Screen';
 import { AccountLoadingState } from '@/src/components/account/AccountLoadingState';
 import { AccountScreenHeader } from '@/src/components/account/AccountScreenHeader';
+import { SellerWorkspaceNav, type SellerWorkspaceTab } from '@/src/components/account/SellerWorkspaceNav';
 import type { AuthenticatedUser } from '@/src/auth';
 import { useAuth } from '@/src/context/AuthContext';
 import { useI18n, type TranslationKey } from '@/src/i18n';
@@ -16,13 +17,14 @@ type AccountRouteShellProps = {
   descriptionKey: TranslationKey;
   requiredRole?: AccountRole;
   titleKey: TranslationKey;
+  workspaceTab?: SellerWorkspaceTab;
 };
 
 function isVendor(user: AuthenticatedUser) {
   return user.accountType === 'vendor' || user.isVendor || user.roles.some((role) => ['seller', 'vendor'].includes(role.toLowerCase()));
 }
 
-export function AccountRouteShell({ children, descriptionKey, requiredRole, titleKey }: AccountRouteShellProps) {
+export function AccountRouteShell({ children, descriptionKey, requiredRole, titleKey, workspaceTab = 'more' }: AccountRouteShellProps) {
   const { isAuthenticated, isLoading, user } = useAuth();
   const { t } = useI18n();
 
@@ -48,7 +50,7 @@ export function AccountRouteShell({ children, descriptionKey, requiredRole, titl
   }
 
   return (
-    <Screen>
+    <Screen bottomBar={isVendor(user) ? <SellerWorkspaceNav active={workspaceTab} /> : undefined}>
       <AccountScreenHeader showBack subtitleKey={descriptionKey} titleKey={titleKey} />
       {children}
     </Screen>

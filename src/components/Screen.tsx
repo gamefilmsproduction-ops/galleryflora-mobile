@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import { ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,13 +7,15 @@ import { colors, layout, spacing } from '@/src/constants/theme';
 type ScreenProps = PropsWithChildren<{
   scroll?: boolean;
   style?: ViewStyle;
+  bottomBar?: ReactNode;
 }>;
 
-export function Screen({ children, scroll = true, style }: ScreenProps) {
-  const content = <View style={[styles.content, style]}>{children}</View>;
+export function Screen({ bottomBar, children, scroll = true, style }: ScreenProps) {
+  const content = <View style={[styles.content, style, bottomBar ? styles.contentWithBar : undefined]}>{children}</View>;
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+      <View style={styles.shell}>
       {scroll ? (
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -24,6 +26,8 @@ export function Screen({ children, scroll = true, style }: ScreenProps) {
       ) : (
         content
       )}
+      {bottomBar}
+      </View>
     </SafeAreaView>
   );
 }
@@ -44,4 +48,6 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: layout.maxContentWidth,
   },
+  shell: { flex: 1 },
+  contentWithBar: { paddingBottom: spacing.xxl + 72 },
 });

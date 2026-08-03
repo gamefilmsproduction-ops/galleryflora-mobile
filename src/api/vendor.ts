@@ -9,6 +9,10 @@ export type VendorProductSummary = {
   isInStock: boolean | null;
   name: string;
   price: string | null;
+  currency: string | null;
+  stockQuantity: number | null;
+  enabled: boolean;
+  toggleAllowed: boolean;
   slug: string | null;
   status: string;
   stockStatus: string;
@@ -51,11 +55,11 @@ export class VendorApiError extends Error {
   }
 }
 
-function vendorUrl(resource: 'orders' | 'products', page: number, perPage: number): string {
-  if (Platform.OS === 'web') return `/api/galleryflora/vendor/${resource}?page=${page}&per_page=${perPage}`;
+function vendorUrl(resource: 'orders' | 'products', page: number, perPage: number, availability = 'all'): string {
+  if (Platform.OS === 'web') return `/api/galleryflora/vendor/${resource}?page=${page}&per_page=${perPage}${resource === 'products' ? `&availability=${encodeURIComponent(availability)}` : ''}`;
   const origin = new URL(config.apiBaseUrl).origin;
-  const path = resource === 'products' ? '/wp-json/dokan/v1/products' : '/wp-json/galleryflora/v1/vendor/orders';
-  return `${origin}${path}?page=${page}&per_page=${perPage}`;
+  const path = resource === 'products' ? '/wp-json/galleryflora/v1/vendor/products' : '/wp-json/galleryflora/v1/vendor/orders';
+  return `${origin}${path}?page=${page}&per_page=${perPage}${resource === 'products' ? `&availability=${encodeURIComponent(availability)}` : ''}`;
 }
 
 function readPageHeader(value: string | null, fallback: number): number {
@@ -85,6 +89,10 @@ function normalizeProduct(value: unknown): VendorProductSummary | null {
     isInStock: typeof raw.isInStock === 'boolean' ? raw.isInStock : null,
     name: raw.name,
     price: typeof raw.price === 'string' ? raw.price : null,
+    currency: typeof raw.currency === 'string' ? raw.currency : null,
+    stockQuantity: typeof raw.stock_quantity === 'number' ? raw.stock_quantity : null,
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : raw.status === 'publish' || raw.status === 'published',
+    toggleAllowed: raw.toggle_allowed !== false,
     slug: typeof raw.slug === 'string' ? raw.slug : null,
     status: typeof raw.status === 'string' ? raw.status : 'unknown',
     stockStatus: typeof raw.stockStatus === 'string' ? raw.stockStatus : 'unknown',
@@ -119,7 +127,7 @@ function normalizeOrder(value: unknown): VendorOrderSummary | null {
   };
 }
 
-async function getVendorPage(token: string | null, resource: 'orders' | 'products', page: number, perPage: number, signal?: AbortSignal): Promise<VendorPage<VendorProductSummary> | VendorPage<VendorOrderSummary>> {
+async function getVendorPage(token: string | null, resource: 'orders' | 'products', page: number, perPage: number, signal?: AbortSignal, availability = 'all'): Promise<VendorPage<VendorProductSummary> | VendorPage<VendorOrderSummary>> {
   if (!token) throw new VendorApiError('unauthorized', 401);
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort();
@@ -137,8 +145,9 @@ async function getVendorPage(token: string | null, resource: 'orders' | 'product
     }
     const body: unknown = await response.json();
     const values = parseItemArray(body);
-    const total = readPageHeader(response.headers.get('x-wp-total'), values.length);
-    const totalPages = readPageHeader(response.headers.get('x-wp-totalpages'), values.length ? page : 0);
+    const bodyRecord = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
+    const total = readPageHeader(response.headers.get('x-wp-total'), typeof bodyRecord?.total === 'number' ? bodyRecord.total : values.length);
+    const totalPages = readPageHeader(response.headers.get('x-wp-totalpages'), typeof bodyRecord?.total_pages === 'number' ? bodyRecord.total_pages : values.length ? page : 0);
     if (resource === 'products') {
       const items = values.map(normalizeProduct).filter((item): item is VendorProductSummary => !!item);
       return { items, total, totalPages };
@@ -155,8 +164,21 @@ async function getVendorPage(token: string | null, resource: 'orders' | 'product
   }
 }
 
-export function getVendorProducts(token: string | null, page = 1, perPage = 12, signal?: AbortSignal) {
-  return getVendorPage(token, 'products', page, perPage, signal) as Promise<VendorPage<VendorProductSummary>>;
+export function getVendorProducts(token: string | null, page = 1, perPage = 12, signal?: AbortSignal, availability = 'all') {
+  return getVendorPage(token, 'products', page, perPage, signal, availability) as Promise<VendorPage<VendorProductSummary>>;
+}
+
+export async function updateVendorProductAvailability(token: string | null, id: number, enabled: boolean, signal?: AbortSignal) {
+  if (!token) throw new VendorApiError('unauthorized', 401);
+  const response = await fetch(Platform.OS === 'web' ? `/api/galleryflora/vendor/products/${id}/availability` : `${new URL(config.apiBaseUrl).origin}/wp-json/galleryflora/v1/vendor/products/${id}/availability`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ enabled }),
+    signal,
+  });
+  if (!response.ok) throw new VendorApiError(response.status === 401 ? 'unauthorized' : response.status === 403 ? 'forbidden' : response.status >= 500 ? 'unavailable' : 'invalid', response.status);
+  const body = await response.json() as Record<string, unknown>;
+  return normalizeProduct(body);
 }
 
 export function getVendorOrders(token: string | null, page = 1, perPage = 12, signal?: AbortSignal) {
