@@ -45,7 +45,7 @@ function errorLabel(error: VendorApiError | null, t: ReturnType<typeof useI18n>[
   return t('account.vendorInvalid');
 }
 
-function MetricCard({ label, value }: { label: string; value: number }) {
+function MetricCard({ label, value }: { label: string; value: number | string }) {
   return (
     <View style={styles.metricCard}>
       <Text style={styles.metricValue}>{value}</Text>
@@ -131,6 +131,11 @@ export function VendorDashboard() {
   const openStorePreview = () => { if (store) router.push(`/supplier/${store.id}` as never); };
   const ordersLoading = orders.status === 'loading';
   const productsLoading = products.status === 'loading';
+  const ordersFailed = orders.status === 'error' || orders.status === 'unauthorized';
+  const productsFailed = products.status === 'error' || products.status === 'unauthorized';
+  const sharedDataError = ordersFailed && productsFailed && orders.error?.code === products.error?.code;
+  const ordersHasData = orders.status === 'success' || orders.status === 'empty';
+  const productsHaveData = products.status === 'success' || products.status === 'empty';
 
   return (
     <Screen>
@@ -147,9 +152,9 @@ export function VendorDashboard() {
 
       {(ordersLoading || productsLoading) ? <LoadingSkeleton /> : (
         <View style={styles.metricsGrid}>
-          <MetricCard label={t('account.vendorProducts')} value={products.total} />
-          <MetricCard label={t('account.vendorOrders')} value={orders.total} />
-          <MetricCard label="Loaded now" value={orders.items.length} />
+          <MetricCard label={t('account.vendorProducts')} value={productsHaveData ? products.total : '—'} />
+          <MetricCard label={t('account.vendorOrders')} value={ordersHasData ? orders.total : '—'} />
+          <MetricCard label="Loaded now" value={ordersHasData ? orders.items.length : '—'} />
         </View>
       )}
 
@@ -166,7 +171,7 @@ export function VendorDashboard() {
         <Pressable accessibilityRole="button" onPress={() => router.push('/account/orders' as never)} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.orders')}</Text></Pressable>
       </View>
 
-      {orders.status === 'error' || orders.status === 'unauthorized' ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(orders.error, t)} icon="cloud-offline-outline" onAction={orders.refresh} title={t('common.connectionProblem')} /> : null}
+      {ordersFailed ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(orders.error, t)} icon="cloud-offline-outline" onAction={orders.refresh} title={t('common.connectionProblem')} /> : null}
       {ordersLoading ? <LoadingSkeleton /> : null}
       {orders.status === 'empty' ? <EmptyState description={t('account.ordersEmpty')} icon="receipt-outline" title={t('common.noResults')} /> : null}
       {orders.status === 'success' ? (
@@ -181,7 +186,7 @@ export function VendorDashboard() {
         <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorProducts')}</Text><Text style={styles.sectionSubtitle}>{t('account.productsReadOnlyDescription')}</Text></View>
         <Pressable accessibilityRole="button" onPress={() => router.push('/account/products' as never)} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.products')}</Text></Pressable>
       </View>
-      {products.status === 'error' || products.status === 'unauthorized' ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(products.error, t)} icon="cloud-offline-outline" onAction={products.refresh} title={t('common.connectionProblem')} /> : null}
+      {productsFailed && !sharedDataError ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(products.error, t)} icon="cloud-offline-outline" onAction={products.refresh} title={t('common.connectionProblem')} /> : null}
       {productsLoading ? <LoadingSkeleton /> : null}
       {products.status === 'empty' ? <EmptyState description={t('account.productsEmpty')} icon="cube-outline" title={t('common.noResults')} /> : null}
       {products.status === 'success' ? products.items.slice(0, 3).map((item) => <VendorProductPreview item={item} key={item.id} t={t} />) : null}
