@@ -145,11 +145,90 @@ The ZIP is ignored by Git. Production source files are tracked and the ZIP can b
 - Seller dashboard and Orders screen both display the vendor order.
 - Product availability workflow remained operational.
 
-## Current application branch
+## Previous verified application branch
 
 - Branch: feature/vendor-order-actions-ui
 - Verified source HEAD before this documentation commit:
   75357695ab63069ff6e30b17d1139fa0ae85fca2
+
+## Verified buyer-account checkpoint (2026-08-03)
+
+### Plugin
+
+- GalleryFlora Vendor Workflow version 1.3.0 is installed and active on WordPress.
+- WordPress boot passed.
+- The plugin runtime constant reports version 1.3.0.
+- Production ZIP SHA-256: B832BF9233017956F1FFAC2B0616935C8102CF23A4D1E0A9B37257ACB4E4A179
+
+### Verified tests
+
+- Vendor order state-machine: 50 assertions.
+- Product availability: 15 assertions.
+- Buyer account service: 22 assertions.
+- Account route registration: 25 assertions.
+- PHP lint passed for all plugin production and synthetic test files.
+
+### Buyer routes
+
+- GET /galleryflora/v1/account/orders
+- GET /galleryflora/v1/account/orders/{id}
+- GET, POST, PUT, PATCH /galleryflora/v1/account/addresses
+- GET, POST, PUT, PATCH /galleryflora/v1/account/profile
+- POST /galleryflora/v1/account/password
+
+### Security verified
+
+- Unauthenticated account API requests return 401.
+- Buyer profile, addresses, order list and own order detail return 200.
+- Buyers cannot access vendor order or product APIs and receive 403.
+- Private account responses use Cache-Control: private, no-store.
+- Vendor/internal order fields are excluded from buyer responses.
+- Identity comes from the authenticated WordPress user.
+- Client user_id, customer_id, vendor_id and seller_id are not accepted for ownership.
+- Password GET is not routed and returns 404 rest_no_route.
+
+### Vendor regression
+
+- Vendor orders API returns 200.
+- Vendor products API returns 200.
+- Existing product availability switches remain operational.
+- Existing vendor fulfillment workflow remains operational.
+
+### UI verified locally
+
+Buyer account dashboard enables:
+
+- Orders
+- Addresses
+- Favorites
+- Account details
+
+Verified locally:
+
+- buyer order history;
+- buyer order detail;
+- profile loading and saving;
+- address loading and saving;
+- mobile layouts without horizontal overflow.
+
+### Test data restoration
+
+- Controlled profile and address save tests passed.
+- All temporary test changes were restored.
+- Final restoration probe passed.
+
+## Current application branch
+
+- Branch: feature/buyer-account-workspace
+- Verified source HEAD before this documentation commit:
+  aa9073d4db22fd3d5b357730e00a6b56d0e8a961
+
+## Not yet verified
+
+- End-to-end password change was intentionally not performed.
+- Support remains disabled.
+- Buyer frontend changes have not yet been deployed to the production application.
+- The feature branch has not been merged into master.
 
 ## Next planned work
 
