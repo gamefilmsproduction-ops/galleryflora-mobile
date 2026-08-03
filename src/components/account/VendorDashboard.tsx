@@ -9,8 +9,8 @@ import { EmptyState } from '@/src/components/EmptyState';
 import { LoadingSkeleton } from '@/src/components/LoadingSkeleton';
 import { Screen } from '@/src/components/Screen';
 import { AccountHeader } from '@/src/components/account/AccountHeader';
-import { AccountMenuCard } from '@/src/components/account/AccountMenuCard';
 import { AccountScreenHeader } from '@/src/components/account/AccountScreenHeader';
+import { ProductAvailabilitySwitch } from '@/src/components/account/ProductAvailabilitySwitch';
 import { SellerWorkspaceNav } from '@/src/components/account/SellerWorkspaceNav';
 import { FulfillmentStatus } from '@/src/components/account/FulfillmentStatus';
 import { colors, layout, radius, shadows, spacing, typography } from '@/src/constants/theme';
@@ -51,13 +51,15 @@ function formatMoney(value: string | null, currency: string | null) {
   return Number.isFinite(amount) ? `${CURRENCY_SYMBOLS[code]}${amount.toFixed(2)}` : null;
 }
 
-function formatProductPrice(value: string | null) {
-  if (!value) return null;
-  const trimmed = value.trim();
-  const codeMatch = trimmed.match(/(EUR|GBP|USD)/i);
-  const symbol = trimmed.match(/[€£$]/)?.[0];
-  const currency = codeMatch?.[1] ?? (symbol === '€' ? 'EUR' : symbol === '£' ? 'GBP' : symbol === '$' ? 'USD' : null);
-  return formatMoney(trimmed, currency);
+function formatProductPrice(item: VendorProductSummary) {
+  if (!item.price || !item.currency) return null;
+  const amount = Number(item.price.replace(',', '.'));
+  return Number.isFinite(amount) ? `${amount.toFixed(2)} ${item.currency}` : null;
+}
+
+function availabilityLabel(item: VendorProductSummary) {
+  if (typeof item.enabled !== 'boolean' || typeof item.toggleAllowed !== 'boolean') return 'Status unavailable';
+  return item.enabled ? 'Active' : 'Disabled';
 }
 
 function errorLabel(error: VendorApiError | null, t: ReturnType<typeof useI18n>['t']) {
@@ -98,18 +100,24 @@ function VendorOrderCard({ item, dateFallback }: { item: VendorOrderSummary; dat
   );
 }
 
-function VendorProductPreview({ item, t }: { item: VendorProductSummary; t: ReturnType<typeof useI18n>['t'] }) {
-  const formattedPrice = formatProductPrice(item.price);
+function VendorProductPreview({ item, itemError, onToggle, pending, t }: { item: VendorProductSummary; itemError?: VendorApiError; onToggle: (enabled: boolean) => void; pending: boolean; t: ReturnType<typeof useI18n>['t'] }) {
+  const formattedPrice = formatProductPrice(item);
   return (
-    <Pressable accessibilityRole="button" onPress={() => router.push(`/product/${item.id}` as never)} style={({ pressed }) => [styles.productPreview, pressed && styles.pressed]}>
-      {item.image ? <Image contentFit="cover" source={item.image} style={styles.productImage} /> : <View style={styles.productImageFallback}><Ionicons color={colors.primaryDark} name="flower-outline" size={20} /></View>}
-      <View style={styles.productCopy}>
-        <Text numberOfLines={1} style={styles.productName}>{item.name}</Text>
-        {formattedPrice ? <Text style={styles.productPrice}>{formattedPrice}</Text> : null}
-        <Text style={styles.productStatus}>{item.isInStock === false ? t('account.outOfStock') : item.isInStock === true ? t('account.inStock') : t('account.stockUnknown')}</Text>
-      </View>
-      <Ionicons color={colors.primaryDark} name="chevron-forward" size={17} />
-    </Pressable>
+    <View style={styles.productPreview}>
+      <Pressable accessibilityRole="button" onPress={() => router.push(`/product/${item.id}` as never)} style={({ pressed }) => [styles.productHit, pressed && styles.pressed]}>
+        {item.image ? <Image contentFit="cover" source={item.image} style={styles.productImage} /> : <View style={styles.productImageFallback}><Ionicons color={colors.primaryDark} name="flower-outline" size={20} /></View>}
+        <View style={styles.productCopy}>
+          <Text numberOfLines={1} style={styles.productName}>{item.name}</Text>
+          {formattedPrice ? <Text style={styles.productPrice}>{formattedPrice}</Text> : null}
+          <View style={styles.productTags}>
+            <Text style={styles.productTag}>{availabilityLabel(item)}</Text>
+            <Text style={[styles.productTag, item.isInStock === false && styles.productTagOut]}>{item.isInStock === false ? t('account.outOfStock') : item.isInStock === true ? t('account.inStock') : t('account.stockUnknown')}</Text>
+          </View>
+        </View>
+      </Pressable>
+      <ProductAvailabilitySwitch accessibilityLabel={typeof item.enabled === 'boolean' ? `${item.enabled ? 'Hide' : 'Show'} ${item.name} in marketplace` : `Change availability for ${item.name}`} enabled={item.enabled} onChange={onToggle} pending={pending} toggleAllowed={item.toggleAllowed} />
+      {itemError ? <Text style={styles.productError}>Availability could not be updated.</Text> : null}
+    </View>
   );
 }
 
@@ -118,11 +126,11 @@ function DashboardEmptyState({ onViewOrders, t }: { onViewOrders: () => void; t:
     <View style={styles.compactEmpty}>
       <View style={styles.compactEmptyIcon}><Ionicons color={colors.primaryDark} name="receipt-outline" size={22} /></View>
       <View style={styles.compactEmptyCopy}>
-        <Text style={styles.compactEmptyTitle}>{t('account.ordersEmpty')}</Text>
-        <Text style={styles.compactEmptyDescription}>{t('account.ordersReadOnlyDescription')}</Text>
+        <Text style={styles.compactEmptyTitle}>No orders yet</Text>
+        <Text style={styles.compactEmptyDescription}>New wholesale orders will appear here.</Text>
       </View>
       <Pressable accessibilityRole="button" onPress={onViewOrders} style={({ pressed }) => [styles.compactEmptyAction, pressed && styles.pressed]}>
-        <Text style={styles.compactEmptyActionText}>{t('account.menu.orders')}</Text>
+        <Text style={styles.compactEmptyActionText}>View orders</Text>
         <Ionicons color={colors.primaryDark} name="arrow-forward" size={16} />
       </Pressable>
     </View>
@@ -166,14 +174,13 @@ export function VendorDashboard() {
 
   if (!user) return null;
   const logout = async () => { await signOut(); router.replace('/login' as never); };
-  const openStorePreview = () => { if (store) router.push(`/supplier/${store.id}` as never); };
   const ordersLoading = orders.status === 'loading';
   const productsLoading = products.status === 'loading';
   const ordersFailed = orders.status === 'error' || orders.status === 'unauthorized';
   const productsFailed = products.status === 'error' || products.status === 'unauthorized';
-  const sharedDataError = ordersFailed && productsFailed && orders.error?.code === products.error?.code;
   const ordersHasData = orders.status === 'success' || orders.status === 'empty';
   const productsHaveData = products.status === 'success' || products.status === 'empty';
+  const activeProducts = productsHaveData ? products.items.filter((item) => item.enabled === true).length : null;
   const openOrders = () => router.push('/account/orders' as never);
   const openProducts = () => router.push('/account/products' as never);
   const openSettings = () => router.push('/account/settings' as never);
@@ -187,7 +194,7 @@ export function VendorDashboard() {
         <View style={styles.metricsGrid}>
           <MetricCard label={t('account.vendorProducts')} value={productsHaveData ? products.total : '—'} />
           <MetricCard label={t('account.vendorOrders')} value={ordersHasData ? orders.total : '—'} />
-          <MetricCard label="Loaded now" value={ordersHasData ? orders.items.length : '—'} />
+          <MetricCard label="Active" value={activeProducts ?? '—'} />
         </View>
       )}
 
@@ -208,23 +215,13 @@ export function VendorDashboard() {
       ) : null}
 
       <View style={styles.sectionHeader}>
-        <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorProducts')}</Text><Text style={styles.sectionSubtitle}>{t('account.productsReadOnlyDescription')}</Text></View>
+        <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorProducts')}</Text><Text style={styles.sectionSubtitle}>Manage which products are visible in the marketplace.</Text></View>
         <Pressable accessibilityRole="button" onPress={openProducts} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.products')}</Text></Pressable>
       </View>
-      {productsFailed && !sharedDataError ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(products.error, t)} icon="cloud-offline-outline" onAction={products.refresh} title={t('common.connectionProblem')} /> : null}
+      {productsFailed ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(products.error, t)} icon="cloud-offline-outline" onAction={products.refresh} title={t('common.connectionProblem')} /> : null}
       {productsLoading ? <LoadingSkeleton /> : null}
       {products.status === 'empty' ? <EmptyState description={t('account.productsEmpty')} icon="cube-outline" title={t('common.noResults')} /> : null}
-      {products.status === 'success' ? products.items.slice(0, 3).map((item) => <VendorProductPreview item={item} key={item.id} t={t} />) : null}
-
-      <View style={styles.sectionHeader}>
-        <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.menu.details')}</Text><Text style={styles.sectionSubtitle}>{t('account.vendorPreviewDescription')}</Text></View>
-      </View>
-      <View style={styles.quickActions}>
-        <View style={styles.shortcutCell}><AccountMenuCard description={t('account.ordersReadOnlyDescription')} icon="receipt-outline" onPress={openOrders} title={t('account.menu.orders')} /></View>
-        <View style={styles.shortcutCell}><AccountMenuCard description={t('account.productsReadOnlyDescription')} icon="cube-outline" onPress={openProducts} title={t('account.menu.products')} /></View>
-        <View style={styles.shortcutCell}><AccountMenuCard description={store ? t('account.storePlaceholder') : t('account.noStore')} disabled={!store} icon="storefront-outline" onPress={openStorePreview} title={t('account.menu.store')} /></View>
-        <View style={styles.shortcutCell}><AccountMenuCard description={t('account.supportPlaceholder')} disabled icon="help-circle-outline" title={t('account.menu.support')} /></View>
-      </View>
+      {products.status === 'success' ? products.items.slice(0, 3).map((item) => <VendorProductPreview item={item} itemError={products.itemErrors[item.id]} key={item.id} onToggle={(enabled) => void products.toggleAvailability(item.id, enabled)} pending={products.updatingId === item.id} t={t} />) : null}
     </Screen>
   );
 }
@@ -269,11 +266,16 @@ const styles = StyleSheet.create({
   compactEmptyAction: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, minHeight: layout.minTouchTarget, paddingHorizontal: spacing.xs },
   compactEmptyActionText: { ...typography.caption, color: colors.primaryDark, fontWeight: '700' },
   productPreview: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm, minHeight: 72, padding: spacing.sm, ...shadows.card },
+  productHit: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: spacing.md, minWidth: 0 },
   productImage: { backgroundColor: colors.surfaceMuted, borderRadius: radius.sm, height: 56, width: 56 },
   productImageFallback: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: radius.sm, height: 56, justifyContent: 'center', width: 56 },
   productCopy: { flex: 1, minWidth: 0 },
   productName: { ...typography.label, color: colors.text },
   productPrice: { ...typography.caption, color: colors.primaryDark, marginTop: 2 },
   productStatus: { ...typography.caption, color: colors.mutedText, marginTop: 2 },
+  productTags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.xs },
+  productTag: { ...typography.caption, backgroundColor: colors.primarySoft, borderRadius: radius.pill, color: colors.primaryDark, overflow: 'hidden', paddingHorizontal: spacing.sm, paddingVertical: 2 },
+  productTagOut: { backgroundColor: colors.dangerSoft, color: colors.danger },
+  productError: { ...typography.caption, color: colors.danger, marginLeft: spacing.xs },
   pressed: { opacity: 0.78 },
 });
