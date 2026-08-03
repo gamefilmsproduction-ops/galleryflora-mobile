@@ -44,7 +44,7 @@ Plugin:
 GalleryFlora Vendor Workflow
 
 Installed Production version:
-1.1.0
+1.2.0
 
 Protected routes:
 
@@ -89,7 +89,7 @@ Confirmed:
 - product availability synthetic tests: 15 assertions
 - PHP lint passed
 - all four REST routes registered
-- plugin version 1.1.0 active
+- plugin version 1.2.0 active
 
 ## Production ZIP
 
@@ -116,20 +116,54 @@ The ZIP is ignored by Git. Production source files are tracked and the ZIP can b
 - order fulfillment state remains separate from WooCommerce core status;
 - master must not be modified until final validation and merge approval.
 
+## Verified vendor order workflow
+
+- GalleryFlora Vendor Workflow 1.2.0 is active in WordPress.
+- Secure single-vendor top-level Dokan orders are supported.
+- Vendor sub-order protections remain supported.
+- Vendor order listing is authenticated and ownership-scoped.
+- The application transition proxy accepts only:
+  - accept
+  - start_preparing
+  - mark_ready
+  - hand_to_delivery
+- The browser never submits vendor_id or seller_id.
+- The full workflow was verified end-to-end using an isolated test order:
+  - new
+  - accepted
+  - preparing
+  - ready_for_dispatch
+  - handed_to_delivery
+- Every transition returned the authoritative server state and next action.
+- The final state returned no next action.
+- WooCommerce core order status remained unchanged throughout.
+- Order parent relationship and Dokan ownership remained unchanged.
+- Four audit events were recorded.
+- The final action required confirmation.
+- Cancelling confirmation did not modify the order.
+- No customer private data was exposed in the seller interface.
+- Seller dashboard and Orders screen both display the vendor order.
+- Product availability workflow remained operational.
+
+## Current application branch
+
+- Branch: feature/vendor-order-actions-ui
+- Verified source HEAD before this documentation commit:
+  75357695ab63069ff6e30b17d1139fa0ae85fca2
+
 ## Next planned work
 
-1. Remove or trash the temporary GFVW Toggle Test product after testing.
-2. Create an isolated test order for TEST222.
-3. Verify the fulfillment chain:
-   - new
-   - accepted
-   - preparing
-   - ready_for_dispatch
-   - handed_to_delivery
-4. Add safe order actions to the mobile vendor interface.
-5. Test buyer/vendor behavior.
-6. Review and push the final application deployment only after approval.
-7. Merge to master only after complete regression testing.
+1. Verify isolation using a second vendor account.
+2. Verify a buyer account does not receive seller navigation or seller APIs.
+3. Verify expired/invalid authentication handling.
+4. Verify repeated or stale transitions return sanitized errors.
+5. Verify a Dokan multi-vendor checkout exposes only each vendor’s own sub-order.
+6. Fix the stretched dashboard order filter chips on wide screens.
+7. Run final application regression testing.
+8. Remove temporary test order, product and buyer.
+9. Disable the temporary test bank-transfer method.
+10. Deploy the application only after final approval.
+11. Merge to master only after deployment verification.
 
 Do not include:
 
