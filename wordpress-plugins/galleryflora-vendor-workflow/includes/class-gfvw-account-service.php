@@ -247,7 +247,7 @@ final class GFVW_Account_Service {
 	}
 
 	public static function owns_order( $order, $user_id ) {
-		return method_exists( $order, 'get_customer_id' ) && absint( $order->get_customer_id() ) === absint( $user_id );
+		return method_exists( $order, 'get_customer_id' ) && \absint( $order->get_customer_id() ) === \absint( $user_id );
 	}
 
 	private function belongs_to_buyer( $order, $user_id ) {

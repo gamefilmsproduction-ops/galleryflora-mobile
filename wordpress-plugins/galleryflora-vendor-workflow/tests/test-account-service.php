@@ -12,6 +12,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	define( 'ABSPATH', __DIR__ . DIRECTORY_SEPARATOR );
 }
 
+if ( ! function_exists( 'absint' ) ) {
+	function absint( $value ) {
+		return abs( (int) $value );
+	}
+}
+
 require_once dirname( __DIR__ ) . '/includes/class-gfvw-response-normalizer.php';
 require_once dirname( __DIR__ ) . '/includes/class-gfvw-account-service.php';
 
