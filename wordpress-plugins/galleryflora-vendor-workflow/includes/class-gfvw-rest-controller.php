@@ -49,18 +49,32 @@ final class GFVW_REST_Controller {
 			'galleryflora/v1',
 			'/account/addresses',
 			array(
-				'methods' => array( \WP_REST_Server::READABLE, \WP_REST_Server::EDITABLE ),
-				'callback' => array( __CLASS__, 'account_addresses' ),
-				'permission_callback' => array( __CLASS__, 'account_permission' ),
+				array(
+					'methods' => \WP_REST_Server::READABLE,
+					'callback' => array( __CLASS__, 'account_addresses' ),
+					'permission_callback' => array( __CLASS__, 'account_permission' ),
+				),
+				array(
+					'methods' => \WP_REST_Server::EDITABLE,
+					'callback' => array( __CLASS__, 'account_addresses' ),
+					'permission_callback' => array( __CLASS__, 'account_permission' ),
+				),
 			)
 		);
 		register_rest_route(
 			'galleryflora/v1',
 			'/account/profile',
 			array(
-				'methods' => array( \WP_REST_Server::READABLE, \WP_REST_Server::EDITABLE ),
-				'callback' => array( __CLASS__, 'account_profile' ),
-				'permission_callback' => array( __CLASS__, 'account_permission' ),
+				array(
+					'methods' => \WP_REST_Server::READABLE,
+					'callback' => array( __CLASS__, 'account_profile' ),
+					'permission_callback' => array( __CLASS__, 'account_permission' ),
+				),
+				array(
+					'methods' => \WP_REST_Server::EDITABLE,
+					'callback' => array( __CLASS__, 'account_profile' ),
+					'permission_callback' => array( __CLASS__, 'account_permission' ),
+				),
 			)
 		);
 		register_rest_route(
