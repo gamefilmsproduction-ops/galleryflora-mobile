@@ -7,6 +7,7 @@ defined( 'ABSPATH' ) || exit;
 final class GFVW_REST_Controller {
 	private static $service;
 	private static $product_service;
+	private static $account_service;
 
 	public static function register_routes() {
 		register_rest_route(
@@ -20,6 +21,55 @@ final class GFVW_REST_Controller {
 					'page' => array( 'type' => 'integer', 'default' => 1, 'minimum' => 1 ),
 					'per_page' => array( 'type' => 'integer', 'default' => 12, 'minimum' => 1, 'maximum' => 50 ),
 				),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/orders',
+			array(
+				'methods' => \WP_REST_Server::READABLE,
+				'callback' => array( __CLASS__, 'list_account_orders' ),
+				'permission_callback' => array( __CLASS__, 'account_permission' ),
+				'args' => array(
+					'page' => array( 'type' => 'integer', 'default' => 1, 'minimum' => 1 ),
+					'per_page' => array( 'type' => 'integer', 'default' => 12, 'minimum' => 1, 'maximum' => 50 ),
+				),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/orders/(?P<id>[0-9]+)',
+			array(
+				'methods' => \WP_REST_Server::READABLE,
+				'callback' => array( __CLASS__, 'get_account_order' ),
+				'permission_callback' => array( __CLASS__, 'account_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/addresses',
+			array(
+				'methods' => array( \WP_REST_Server::READABLE, \WP_REST_Server::EDITABLE ),
+				'callback' => array( __CLASS__, 'account_addresses' ),
+				'permission_callback' => array( __CLASS__, 'account_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/profile',
+			array(
+				'methods' => array( \WP_REST_Server::READABLE, \WP_REST_Server::EDITABLE ),
+				'callback' => array( __CLASS__, 'account_profile' ),
+				'permission_callback' => array( __CLASS__, 'account_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/password',
+			array(
+				'methods' => \WP_REST_Server::CREATABLE,
+				'callback' => array( __CLASS__, 'account_password' ),
+				'permission_callback' => array( __CLASS__, 'account_permission' ),
 			)
 		);
 		register_rest_route(
@@ -57,10 +107,51 @@ final class GFVW_REST_Controller {
 	}
 
 	public static function add_private_headers( $response, $server, $request ) {
-		if ( 0 === strpos( $request->get_route(), '/galleryflora/v1/vendor/' ) ) {
+		if ( 0 === strpos( $request->get_route(), '/galleryflora/v1/vendor/' ) || 0 === strpos( $request->get_route(), '/galleryflora/v1/account/' ) ) {
 			$response->header( 'Cache-Control', 'private, no-store' );
 		}
 		return $response;
+	}
+
+	public static function account_permission( $request ) {
+		$user = wp_get_current_user();
+		if ( ! $user || ! $user->exists() ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_auth_required', 'Authentication required.', 401 );
+		}
+		if ( ! self::account_service()->is_buyer_user( $user->ID ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_buyer_required', 'Buyer access is required.', 403 );
+		}
+		return true;
+	}
+
+	public static function list_account_orders( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$result = self::account_service()->list_orders( $user->ID, $request->get_param( 'page' ), $request->get_param( 'per_page' ) );
+		return is_wp_error( $result ) ? $result : new \WP_REST_Response( $result, 200 );
+	}
+
+	public static function get_account_order( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$result = self::account_service()->get_order( $user->ID, absint( $request['id'] ) );
+		return is_wp_error( $result ) ? $result : new \WP_REST_Response( $result, 200 );
+	}
+
+	public static function account_addresses( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$result = \WP_REST_Server::READABLE === $request->get_method() ? self::account_service()->get_addresses( $user->ID ) : self::account_service()->update_addresses( $user->ID, $request->get_json_params() );
+		return is_wp_error( $result ) ? $result : new \WP_REST_Response( $result, 200 );
+	}
+
+	public static function account_profile( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$result = \WP_REST_Server::READABLE === $request->get_method() ? self::account_service()->get_profile( $user->ID ) : self::account_service()->update_profile( $user->ID, $request->get_json_params() );
+		return is_wp_error( $result ) ? $result : new \WP_REST_Response( $result, 200 );
+	}
+
+	public static function account_password( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$result = self::account_service()->update_password( $user->ID, $request->get_json_params() );
+		return is_wp_error( $result ) ? $result : new \WP_REST_Response( $result, 200 );
 	}
 
 	public static function vendor_permission( $request ) {
@@ -177,5 +268,12 @@ final class GFVW_REST_Controller {
 			self::$product_service = new GFVW_Product_Service();
 		}
 		return self::$product_service;
+	}
+
+	private static function account_service() {
+		if ( ! self::$account_service ) {
+			self::$account_service = new GFVW_Account_Service();
+		}
+		return self::$account_service;
 	}
 }
