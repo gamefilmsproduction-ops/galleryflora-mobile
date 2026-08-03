@@ -95,6 +95,39 @@ final class GFVW_Order_Service {
 	}
 
 	/**
+	 * Resolve a canonical vendor-owned order for internal chat authorization.
+	 *
+	 * This deliberately reuses the same Dokan and single-vendor classification
+	 * used by the fulfillment workflow instead of creating a second ownership
+	 * implementation. The order object never leaves the internal service layer.
+	 *
+	 * @return \WP_Error|array{order:object,vendor_id:int,classification:string}
+	 */
+	public function resolve_chat_order( $order_id ) {
+		$order_id = absint( $order_id );
+		if ( $order_id < 1 || ! function_exists( 'wc_get_order' ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_chat_not_found', 'Chat conversation was not found.', 404 );
+		}
+		try {
+			$order = wc_get_order( $order_id );
+		} catch ( \Throwable $error ) {
+			$order = null;
+		}
+		if ( ! $order || ! is_object( $order ) || ! class_exists( '\\WC_Order' ) || ! ( $order instanceof \WC_Order ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_chat_not_found', 'Chat conversation was not found.', 404 );
+		}
+		if ( method_exists( $order, 'get_status' ) && 'trash' === sanitize_key( (string) $order->get_status() ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_chat_not_found', 'Chat conversation was not found.', 404 );
+		}
+		$vendor_id = $this->resolve_vendor_id( $order );
+		$classification = $vendor_id > 0 ? $this->classify_order_access( $order, $vendor_id ) : null;
+		if ( $vendor_id < 1 || ! $classification ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_chat_not_found', 'Chat conversation was not found.', 404 );
+		}
+		return array( 'order' => $order, 'vendor_id' => $vendor_id, 'classification' => $classification );
+	}
+
+	/**
 	 * @return \WP_Error|object
 	 */
 	public function owned_order( $order_id, $vendor_id ) {
