@@ -17,6 +17,14 @@ function readNumber(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+function readPageValue(body: unknown, key: string, fallback: number): number {
+  if (isRecord(body)) {
+    const value = readNumber(body[key]);
+    if (value !== null && value >= 0) return Math.trunc(value);
+  }
+  return fallback;
+}
+
 function readItems(value: unknown, keys: string[]): JsonRecord[] {
   if (Array.isArray(value)) return value.filter(isRecord);
   if (!isRecord(value)) return [];
@@ -62,15 +70,15 @@ function normalizeLineItem(lineItem: JsonRecord) {
 function normalizeOrder(order: JsonRecord) {
   const id = readNumber(order.id);
   if (!id || !Number.isInteger(id)) return null;
-  const rawLineItems = Array.isArray(order.line_items) ? order.line_items : [];
+  const rawLineItems = Array.isArray(order.line_items) ? order.line_items : Array.isArray(order.lineItems) ? order.lineItems : [];
   return {
     currency: readString(order.currency),
     date: readString(order.date_created),
     id,
     lineItems: rawLineItems.map((item) => (isRecord(item) ? normalizeLineItem(item) : null)).filter(Boolean),
     number: readString(order.number) ?? String(id),
-    status: readString(order.status) ?? 'unknown',
-    total: readString(order.total),
+    status: readString(order.fulfillment_state) ?? readString(order.status) ?? 'unknown',
+    total: readString(order.vendor_total) ?? readString(order.total),
   };
 }
 
@@ -105,7 +113,7 @@ export async function proxyVendorData(request: Request, resource: VendorResource
   const perPage = Math.max(1, Math.min(100, Number(incomingUrl.searchParams.get('per_page')) || 12));
   const upstreamPath = resource === 'products'
     ? '/wp-json/dokan/v1/products'
-    : '/wp-json/dokan/v1/vendor-dashboard/orders';
+    : '/wp-json/galleryflora/v1/vendor/orders';
   const upstreamUrl = new URL(upstreamPath, new URL(config.apiBaseUrl).origin);
   upstreamUrl.searchParams.set('page', String(page));
   upstreamUrl.searchParams.set('per_page', String(perPage));
@@ -128,11 +136,17 @@ export async function proxyVendorData(request: Request, resource: VendorResource
     const items = resource === 'products'
       ? readItems(body, ['products', 'items']).map(normalizeProduct).filter(Boolean)
       : readItems(body, ['orders', 'items']).map(normalizeOrder).filter(Boolean);
+    const headerTotalValue = response.headers.get('x-wp-total');
+    const headerTotalPagesValue = response.headers.get('x-wp-totalpages');
+    const headerTotal = headerTotalValue ? Number(headerTotalValue) : Number.NaN;
+    const headerTotalPages = headerTotalPagesValue ? Number(headerTotalPagesValue) : Number.NaN;
+    const total = readPageValue(body, 'total', Number.isFinite(headerTotal) ? headerTotal : items.length);
+    const totalPages = readPageValue(body, 'total_pages', Number.isFinite(headerTotalPages) ? headerTotalPages : items.length ? 1 : 0);
     return Response.json({ items }, {
       headers: {
         'Cache-Control': 'private, no-store',
-        'X-WP-Total': response.headers.get('x-wp-total') ?? String(items.length),
-        'X-WP-TotalPages': response.headers.get('x-wp-totalpages') ?? (items.length ? '1' : '0'),
+        'X-WP-Total': String(total),
+        'X-WP-TotalPages': String(totalPages),
       },
       status: 200,
     });

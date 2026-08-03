@@ -54,7 +54,7 @@ export class VendorApiError extends Error {
 function vendorUrl(resource: 'orders' | 'products', page: number, perPage: number): string {
   if (Platform.OS === 'web') return `/api/galleryflora/vendor/${resource}?page=${page}&per_page=${perPage}`;
   const origin = new URL(config.apiBaseUrl).origin;
-  const path = resource === 'products' ? '/wp-json/dokan/v1/products' : '/wp-json/dokan/v1/vendor-dashboard/orders';
+  const path = resource === 'products' ? '/wp-json/dokan/v1/products' : '/wp-json/galleryflora/v1/vendor/orders';
   return `${origin}${path}?page=${page}&per_page=${perPage}`;
 }
 
@@ -96,7 +96,8 @@ function normalizeOrder(value: unknown): VendorOrderSummary | null {
   const raw = value as Record<string, unknown>;
   const id = Number(raw.id);
   if (!Number.isInteger(id) || id <= 0 || typeof raw.number !== 'string') return null;
-  const lineItems = Array.isArray(raw.lineItems) ? raw.lineItems : [];
+  const lineItems = Array.isArray(raw.lineItems) ? raw.lineItems : Array.isArray(raw.line_items) ? raw.line_items : [];
+  const fulfillmentState = typeof raw.fulfillment_state === 'string' ? raw.fulfillment_state : null;
   return {
     currency: typeof raw.currency === 'string' ? raw.currency : null,
     date: typeof raw.date === 'string' ? raw.date : null,
@@ -113,8 +114,8 @@ function normalizeOrder(value: unknown): VendorOrderSummary | null {
       }];
     }),
     number: raw.number,
-    status: typeof raw.status === 'string' ? raw.status : 'unknown',
-    total: typeof raw.total === 'string' ? raw.total : null,
+    status: fulfillmentState ?? (typeof raw.status === 'string' ? raw.status : 'unknown'),
+    total: typeof raw.vendor_total === 'string' ? raw.vendor_total : typeof raw.total === 'string' ? raw.total : null,
   };
 }
 

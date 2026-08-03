@@ -11,6 +11,7 @@ export function useVendorProducts(perPage = 12) {
   const [status, setStatus] = useState<VendorListStatus>(token ? 'loading' : 'unauthorized');
   const [error, setError] = useState<VendorApiError | null>(null);
   const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -20,6 +21,7 @@ export function useVendorProducts(perPage = 12) {
     void (async () => {
       setItems([]);
       setPage(0);
+      setTotal(0);
       setTotalPages(0);
       setError(null);
       if (!token || !user) {
@@ -32,6 +34,7 @@ export function useVendorProducts(perPage = 12) {
       const uniqueItems = response.items.filter((item, index, all) => all.findIndex((candidate) => candidate.id === item.id) === index);
       setItems(uniqueItems);
       setPage(1);
+      setTotal(response.total);
       setTotalPages(response.totalPages);
       setStatus(uniqueItems.length ? 'success' : 'empty');
     })().catch((cause: unknown) => {
@@ -56,6 +59,7 @@ export function useVendorProducts(perPage = 12) {
         return [...byId.values()];
       });
       setPage(nextPage);
+      setTotal(response.total);
       setTotalPages(response.totalPages);
     } catch (cause: unknown) {
       if (cause instanceof VendorApiError) setError(cause);
@@ -64,5 +68,5 @@ export function useVendorProducts(perPage = 12) {
     }
   }, [isLoadingMore, page, perPage, status, token, totalPages]);
 
-  return { error, hasMore: page > 0 && page < totalPages, isLoadingMore, items, loadMore, refresh, status };
+  return { error, hasMore: page > 0 && page < totalPages, isLoadingMore, items, loadMore, refresh, status, total };
 }

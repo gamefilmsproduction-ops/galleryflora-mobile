@@ -1,42 +1,236 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import type { VendorApiError, VendorOrderSummary, VendorProductSummary } from '@/src/api/vendor';
+import { EmptyState } from '@/src/components/EmptyState';
+import { LoadingSkeleton } from '@/src/components/LoadingSkeleton';
 import { Screen } from '@/src/components/Screen';
 import { AccountHeader } from '@/src/components/account/AccountHeader';
 import { AccountMenuCard } from '@/src/components/account/AccountMenuCard';
 import { AccountScreenHeader } from '@/src/components/account/AccountScreenHeader';
-import { colors, spacing, typography } from '@/src/constants/theme';
+import { FulfillmentStatus } from '@/src/components/account/FulfillmentStatus';
+import { colors, layout, radius, shadows, spacing, typography } from '@/src/constants/theme';
+import { useVendorOrders } from '@/src/hooks/useVendorOrders';
+import { useVendorProducts } from '@/src/hooks/useVendorProducts';
 import { useAuth } from '@/src/context/AuthContext';
 import { useI18n } from '@/src/i18n';
+
+const STATUS_FILTERS = ['all', 'new', 'accepted', 'preparing', 'ready_for_dispatch', 'handed_to_delivery'] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number];
+
+function normalizeStatus(value: string) {
+  return value.trim().toLowerCase().replace(/[\s-]+/g, '_');
+}
+
+function orderMatchesFilter(order: VendorOrderSummary, filter: StatusFilter) {
+  if (filter === 'all') return true;
+  const status = normalizeStatus(order.status);
+  if (filter === 'preparing' && status === 'processing') return true;
+  if (filter === 'new' && status === 'pending') return true;
+  return status === filter;
+}
+
+function formatDate(value: string | null, fallback: string) {
+  if (!value) return fallback;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? fallback : date.toLocaleDateString();
+}
+
+function errorLabel(error: VendorApiError | null, t: ReturnType<typeof useI18n>['t']) {
+  if (!error || error.code === 'unauthorized' || error.code === 'forbidden') return t('account.vendorUnauthorized');
+  if (error.code === 'unavailable') return t('account.vendorUnavailable');
+  return t('account.vendorInvalid');
+}
+
+function MetricCard({ label, value }: { label: string; value: number }) {
+  return (
+    <View style={styles.metricCard}>
+      <Text style={styles.metricValue}>{value}</Text>
+      <Text numberOfLines={2} style={styles.metricLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function VendorOrderCard({ item, dateFallback }: { item: VendorOrderSummary; dateFallback: string }) {
+  const lineSummary = item.lineItems.slice(0, 2).map((line) => `${line.name} ×${line.quantity}`).join(', ');
+  const itemCount = item.lineItems.reduce((sum, line) => sum + line.quantity, 0);
+
+  return (
+    <View style={styles.orderCard}>
+      <View style={styles.orderThumbnail}><Ionicons color={colors.primaryDark} name="receipt-outline" size={24} /></View>
+      <View style={styles.orderCopy}>
+        <View style={styles.orderTopRow}>
+          <Text numberOfLines={1} style={styles.orderNumber}>{item.number}</Text>
+          <FulfillmentStatus status={item.status} />
+        </View>
+        <Text style={styles.orderDate}>{formatDate(item.date, dateFallback)}</Text>
+        {lineSummary ? <Text numberOfLines={2} style={styles.orderLines}>{lineSummary}</Text> : null}
+        <View style={styles.orderMeta}>
+          {itemCount ? <Text style={styles.orderMetaText}>{itemCount} {itemCount === 1 ? 'item' : 'items'}</Text> : null}
+          {item.total ? <Text style={styles.orderTotal}>{item.total}{item.currency ? ` ${item.currency}` : ''}</Text> : null}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function VendorProductPreview({ item, t }: { item: VendorProductSummary; t: ReturnType<typeof useI18n>['t'] }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={() => router.push(`/product/${item.id}` as never)} style={({ pressed }) => [styles.productPreview, pressed && styles.pressed]}>
+      {item.image ? <Image contentFit="cover" source={item.image} style={styles.productImage} /> : <View style={styles.productImageFallback}><Ionicons color={colors.primaryDark} name="flower-outline" size={20} /></View>}
+      <View style={styles.productCopy}>
+        <Text numberOfLines={1} style={styles.productName}>{item.name}</Text>
+        {item.price ? <Text style={styles.productPrice}>{item.price}</Text> : null}
+        <Text style={styles.productStatus}>{item.isInStock === false ? t('account.outOfStock') : item.isInStock === true ? t('account.inStock') : t('account.stockUnknown')}</Text>
+      </View>
+      <Ionicons color={colors.primaryDark} name="chevron-forward" size={17} />
+    </Pressable>
+  );
+}
+
+function StatusTabs({ active, counts, onChange }: { active: StatusFilter; counts: Map<string, number>; onChange: (filter: StatusFilter) => void }) {
+  return (
+    <ScrollView contentContainerStyle={styles.tabsContent} horizontal showsHorizontalScrollIndicator={false}>
+      {STATUS_FILTERS.map((filter) => {
+        const count = filter === 'all' ? counts.get('all') ?? 0 : counts.get(filter) ?? 0;
+        const label = filter === 'all' ? 'All' : filter === 'ready_for_dispatch' ? 'Ready' : filter === 'handed_to_delivery' ? 'Handed to delivery' : filter.charAt(0).toUpperCase() + filter.slice(1);
+        return (
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: active === filter }} key={filter} onPress={() => onChange(filter)} style={[styles.tab, active === filter && styles.tabActive]}>
+            <Text style={[styles.tabText, active === filter && styles.tabTextActive]}>{label}</Text>
+            <Text style={[styles.tabCount, active === filter && styles.tabTextActive]}>{count}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
 
 export function VendorDashboard() {
   const { signOut, store, user } = useAuth();
   const { t } = useI18n();
+  const orders = useVendorOrders();
+  const products = useVendorProducts();
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+  const filteredOrders = useMemo(() => orders.items.filter((item) => orderMatchesFilter(item, statusFilter)), [orders.items, statusFilter]);
+  const orderCounts = useMemo(() => {
+    const counts = new Map<string, number>([['all', orders.items.length]]);
+    orders.items.forEach((item) => {
+      const status = normalizeStatus(item.status);
+      const mapped = status === 'processing' ? 'preparing' : status === 'pending' ? 'new' : status;
+      counts.set(mapped, (counts.get(mapped) ?? 0) + 1);
+    });
+    return counts;
+  }, [orders.items]);
+
   if (!user) return null;
   const logout = async () => { await signOut(); router.replace('/login' as never); };
   const openStorePreview = () => { if (store) router.push(`/supplier/${store.id}` as never); };
+  const ordersLoading = orders.status === 'loading';
+  const productsLoading = products.status === 'loading';
 
   return (
     <Screen>
       <AccountScreenHeader showBack={false} titleKey="account.title" />
       <AccountHeader onLogout={() => void logout()} store={store} user={user} />
-      <Text style={styles.heading}>{t('account.vendorPreview')}</Text>
-      <Text style={styles.subtitle}>{t('account.vendorPreviewDescription')}</Text>
-      <View style={styles.menu}>
+
+      <View style={styles.introRow}>
+        <View style={styles.introCopy}>
+          <Text style={styles.heading}>{t('account.vendorPreview')}</Text>
+          <Text style={styles.subtitle}>{t('account.vendorPreviewDescription')}</Text>
+        </View>
+        <View style={styles.readOnly}><Text style={styles.readOnlyText}>{t('account.readOnly')}</Text></View>
+      </View>
+
+      {(ordersLoading || productsLoading) ? <LoadingSkeleton /> : (
+        <View style={styles.metricsGrid}>
+          <MetricCard label={t('account.vendorProducts')} value={products.total} />
+          <MetricCard label={t('account.vendorOrders')} value={orders.total} />
+          <MetricCard label="Loaded now" value={orders.items.length} />
+        </View>
+      )}
+
+      <Text style={styles.sectionTitle}>Quick actions</Text>
+      <View style={styles.quickActions}>
         <AccountMenuCard description={t('account.ordersReadOnlyDescription')} icon="receipt-outline" onPress={() => router.push('/account/orders' as never)} title={t('account.menu.orders')} />
         <AccountMenuCard description={t('account.productsReadOnlyDescription')} icon="cube-outline" onPress={() => router.push('/account/products' as never)} title={t('account.menu.products')} />
-        <AccountMenuCard description={t('account.messagesPlaceholder')} disabled icon="chatbubble-ellipses-outline" title={t('account.menu.messages')} />
         <AccountMenuCard description={store ? t('account.storePlaceholder') : t('account.noStore')} disabled={!store} icon="storefront-outline" onPress={openStorePreview} title={t('account.menu.store')} />
-        <AccountMenuCard description={t('account.reviewsPlaceholder')} disabled icon="star-outline" title={t('account.menu.reviews')} />
-        <AccountMenuCard description={t('account.analyticsPlaceholder')} disabled icon="analytics-outline" title={t('account.menu.analytics')} />
-        <AccountMenuCard description={t('account.settingsPlaceholder')} disabled icon="settings-outline" title={t('account.menu.settings')} />
+        <AccountMenuCard description={t('account.supportPlaceholder')} disabled icon="help-circle-outline" title={t('account.menu.support')} />
       </View>
+
+      <View style={styles.sectionHeader}>
+        <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorOrders')}</Text><Text style={styles.sectionSubtitle}>{t('account.ordersReadOnlyDescription')}</Text></View>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/account/orders' as never)} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.orders')}</Text></Pressable>
+      </View>
+
+      {orders.status === 'error' || orders.status === 'unauthorized' ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(orders.error, t)} icon="cloud-offline-outline" onAction={orders.refresh} title={t('common.connectionProblem')} /> : null}
+      {ordersLoading ? <LoadingSkeleton /> : null}
+      {orders.status === 'empty' ? <EmptyState description={t('account.ordersEmpty')} icon="receipt-outline" title={t('common.noResults')} /> : null}
+      {orders.status === 'success' ? (
+        <>
+          <StatusTabs active={statusFilter} counts={orderCounts} onChange={setStatusFilter} />
+          {filteredOrders.length ? filteredOrders.slice(0, 4).map((item) => <VendorOrderCard dateFallback={t('account.dateUnknown')} item={item} key={item.id} />) : <EmptyState description="New wholesale orders will appear here." icon="receipt-outline" title={t('common.noResults')} />}
+          {orders.items.length > 4 ? <Pressable accessibilityRole="button" onPress={() => router.push('/account/orders' as never)} style={styles.viewAll}><Text style={styles.viewAllText}>{t('account.menu.orders')}</Text><Ionicons color={colors.primaryDark} name="arrow-forward" size={16} /></Pressable> : null}
+        </>
+      ) : null}
+
+      <View style={styles.sectionHeader}>
+        <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorProducts')}</Text><Text style={styles.sectionSubtitle}>{t('account.productsReadOnlyDescription')}</Text></View>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/account/products' as never)} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.products')}</Text></Pressable>
+      </View>
+      {products.status === 'error' || products.status === 'unauthorized' ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(products.error, t)} icon="cloud-offline-outline" onAction={products.refresh} title={t('common.connectionProblem')} /> : null}
+      {productsLoading ? <LoadingSkeleton /> : null}
+      {products.status === 'empty' ? <EmptyState description={t('account.productsEmpty')} icon="cube-outline" title={t('common.noResults')} /> : null}
+      {products.status === 'success' ? products.items.slice(0, 3).map((item) => <VendorProductPreview item={item} key={item.id} t={t} />) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  heading: { ...typography.h2, color: colors.text, marginTop: spacing.xl },
+  introRow: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.xl },
+  introCopy: { flex: 1, minWidth: 0 },
+  heading: { ...typography.h2, color: colors.text },
   subtitle: { ...typography.body, color: colors.mutedText, marginTop: spacing.xs },
-  menu: { gap: spacing.sm, marginTop: spacing.md },
+  readOnly: { backgroundColor: colors.primarySoft, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  readOnlyText: { ...typography.caption, color: colors.primaryDark, fontWeight: '700' },
+  metricsGrid: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
+  metricCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, flex: 1, minHeight: 88, padding: spacing.md, ...shadows.card },
+  metricValue: { ...typography.h1, color: colors.primaryDark },
+  metricLabel: { ...typography.caption, color: colors.mutedText, marginTop: spacing.xs },
+  sectionTitle: { ...typography.h2, color: colors.text },
+  quickActions: { gap: spacing.sm, marginTop: spacing.sm },
+  sectionHeader: { alignItems: 'flex-end', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.xl },
+  sectionCopy: { flex: 1, minWidth: 0 },
+  sectionSubtitle: { ...typography.caption, color: colors.mutedText, marginTop: spacing.xs },
+  sectionAction: { alignItems: 'center', borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, minHeight: layout.minTouchTarget, justifyContent: 'center', paddingHorizontal: spacing.md },
+  sectionActionText: { ...typography.caption, color: colors.primaryDark, fontWeight: '700' },
+  tabsContent: { gap: spacing.sm, paddingVertical: spacing.md },
+  tab: { alignItems: 'center', borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, flexDirection: 'row', gap: spacing.xs, minHeight: layout.minTouchTarget, paddingHorizontal: spacing.md },
+  tabActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  tabText: { ...typography.caption, color: colors.text, fontWeight: '700' },
+  tabCount: { ...typography.caption, color: colors.mutedText },
+  tabTextActive: { color: colors.surface },
+  orderCard: { alignItems: 'flex-start', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm, padding: spacing.md, ...shadows.card },
+  orderThumbnail: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: radius.md, height: 56, justifyContent: 'center', width: 56 },
+  orderCopy: { flex: 1, minWidth: 0 },
+  orderTopRow: { alignItems: 'center', flexDirection: 'row', gap: spacing.sm, justifyContent: 'space-between' },
+  orderNumber: { ...typography.label, color: colors.text, flex: 1 },
+  orderDate: { ...typography.caption, color: colors.mutedText, marginTop: spacing.xs },
+  orderLines: { ...typography.body, color: colors.text, marginTop: spacing.sm },
+  orderMeta: { alignItems: 'center', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.sm },
+  orderMetaText: { ...typography.caption, color: colors.mutedText },
+  orderTotal: { ...typography.label, color: colors.primaryDark },
+  viewAll: { alignItems: 'center', alignSelf: 'center', flexDirection: 'row', gap: spacing.xs, marginTop: spacing.md, minHeight: layout.minTouchTarget, paddingHorizontal: spacing.md },
+  viewAllText: { ...typography.label, color: colors.primaryDark },
+  productPreview: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm, minHeight: 72, padding: spacing.sm, ...shadows.card },
+  productImage: { backgroundColor: colors.surfaceMuted, borderRadius: radius.sm, height: 56, width: 56 },
+  productImageFallback: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: radius.sm, height: 56, justifyContent: 'center', width: 56 },
+  productCopy: { flex: 1, minWidth: 0 },
+  productName: { ...typography.label, color: colors.text },
+  productPrice: { ...typography.caption, color: colors.primaryDark, marginTop: 2 },
+  productStatus: { ...typography.caption, color: colors.mutedText, marginTop: 2 },
+  pressed: { opacity: 0.78 },
 });
