@@ -39,6 +39,26 @@ function formatDate(value: string | null, fallback: string) {
   return Number.isNaN(date.getTime()) ? fallback : date.toLocaleDateString();
 }
 
+const CURRENCY_SYMBOLS: Record<string, string> = { EUR: '€', GBP: '£', USD: '$' };
+
+function formatMoney(value: string | null, currency: string | null) {
+  if (!value || !currency) return null;
+  const amountMatch = value.replace(',', '.').match(/-?\d+(?:\.\d{1,2})?/);
+  const code = currency.trim().toUpperCase();
+  if (!amountMatch || !CURRENCY_SYMBOLS[code]) return null;
+  const amount = Number(amountMatch[0]);
+  return Number.isFinite(amount) ? `${CURRENCY_SYMBOLS[code]}${amount.toFixed(2)}` : null;
+}
+
+function formatProductPrice(value: string | null) {
+  if (!value) return null;
+  const trimmed = value.trim();
+  const codeMatch = trimmed.match(/(EUR|GBP|USD)/i);
+  const symbol = trimmed.match(/[€£$]/)?.[0];
+  const currency = codeMatch?.[1] ?? (symbol === '€' ? 'EUR' : symbol === '£' ? 'GBP' : symbol === '$' ? 'USD' : null);
+  return formatMoney(trimmed, currency);
+}
+
 function errorLabel(error: VendorApiError | null, t: ReturnType<typeof useI18n>['t']) {
   if (!error || error.code === 'unauthorized' || error.code === 'forbidden') return t('account.vendorUnauthorized');
   if (error.code === 'unavailable') return t('account.vendorUnavailable');
@@ -70,7 +90,7 @@ function VendorOrderCard({ item, dateFallback }: { item: VendorOrderSummary; dat
         {lineSummary ? <Text numberOfLines={2} style={styles.orderLines}>{lineSummary}</Text> : null}
         <View style={styles.orderMeta}>
           {itemCount ? <Text style={styles.orderMetaText}>{itemCount} {itemCount === 1 ? 'item' : 'items'}</Text> : null}
-          {item.total ? <Text style={styles.orderTotal}>{item.total}{item.currency ? ` ${item.currency}` : ''}</Text> : null}
+          {formatMoney(item.total, item.currency) ? <Text style={styles.orderTotal}>{formatMoney(item.total, item.currency)}</Text> : null}
         </View>
       </View>
     </View>
@@ -78,16 +98,33 @@ function VendorOrderCard({ item, dateFallback }: { item: VendorOrderSummary; dat
 }
 
 function VendorProductPreview({ item, t }: { item: VendorProductSummary; t: ReturnType<typeof useI18n>['t'] }) {
+  const formattedPrice = formatProductPrice(item.price);
   return (
     <Pressable accessibilityRole="button" onPress={() => router.push(`/product/${item.id}` as never)} style={({ pressed }) => [styles.productPreview, pressed && styles.pressed]}>
       {item.image ? <Image contentFit="cover" source={item.image} style={styles.productImage} /> : <View style={styles.productImageFallback}><Ionicons color={colors.primaryDark} name="flower-outline" size={20} /></View>}
       <View style={styles.productCopy}>
         <Text numberOfLines={1} style={styles.productName}>{item.name}</Text>
-        {item.price ? <Text style={styles.productPrice}>{item.price}</Text> : null}
+        {formattedPrice ? <Text style={styles.productPrice}>{formattedPrice}</Text> : null}
         <Text style={styles.productStatus}>{item.isInStock === false ? t('account.outOfStock') : item.isInStock === true ? t('account.inStock') : t('account.stockUnknown')}</Text>
       </View>
       <Ionicons color={colors.primaryDark} name="chevron-forward" size={17} />
     </Pressable>
+  );
+}
+
+function DashboardEmptyState({ onViewOrders, t }: { onViewOrders: () => void; t: ReturnType<typeof useI18n>['t'] }) {
+  return (
+    <View style={styles.compactEmpty}>
+      <View style={styles.compactEmptyIcon}><Ionicons color={colors.primaryDark} name="receipt-outline" size={22} /></View>
+      <View style={styles.compactEmptyCopy}>
+        <Text style={styles.compactEmptyTitle}>{t('account.ordersEmpty')}</Text>
+        <Text style={styles.compactEmptyDescription}>{t('account.ordersReadOnlyDescription')}</Text>
+      </View>
+      <Pressable accessibilityRole="button" onPress={onViewOrders} style={({ pressed }) => [styles.compactEmptyAction, pressed && styles.pressed]}>
+        <Text style={styles.compactEmptyActionText}>{t('account.menu.orders')}</Text>
+        <Ionicons color={colors.primaryDark} name="arrow-forward" size={16} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -96,7 +133,7 @@ function StatusTabs({ active, counts, onChange }: { active: StatusFilter; counts
     <ScrollView contentContainerStyle={styles.tabsContent} horizontal showsHorizontalScrollIndicator={false}>
       {STATUS_FILTERS.map((filter) => {
         const count = filter === 'all' ? counts.get('all') ?? 0 : counts.get(filter) ?? 0;
-        const label = filter === 'all' ? 'All' : filter === 'ready_for_dispatch' ? 'Ready' : filter === 'handed_to_delivery' ? 'Handed to delivery' : filter.charAt(0).toUpperCase() + filter.slice(1);
+        const label = filter === 'all' ? 'All' : filter === 'ready_for_dispatch' ? 'Ready' : filter === 'handed_to_delivery' ? 'Delivered' : filter.charAt(0).toUpperCase() + filter.slice(1);
         return (
           <Pressable accessibilityRole="tab" accessibilityState={{ selected: active === filter }} key={filter} onPress={() => onChange(filter)} style={[styles.tab, active === filter && styles.tabActive]}>
             <Text style={[styles.tabText, active === filter && styles.tabTextActive]}>{label}</Text>
@@ -136,19 +173,14 @@ export function VendorDashboard() {
   const sharedDataError = ordersFailed && productsFailed && orders.error?.code === products.error?.code;
   const ordersHasData = orders.status === 'success' || orders.status === 'empty';
   const productsHaveData = products.status === 'success' || products.status === 'empty';
+  const openOrders = () => router.push('/account/orders' as never);
+  const openProducts = () => router.push('/account/products' as never);
+  const openSettings = () => router.push('/account/settings' as never);
 
   return (
-    <Screen>
-      <AccountScreenHeader showBack={false} titleKey="account.title" />
-      <AccountHeader onLogout={() => void logout()} store={store} user={user} />
-
-      <View style={styles.introRow}>
-        <View style={styles.introCopy}>
-          <Text style={styles.heading}>{t('account.vendorPreview')}</Text>
-          <Text style={styles.subtitle}>{t('account.vendorPreviewDescription')}</Text>
-        </View>
-        <View style={styles.readOnly}><Text style={styles.readOnlyText}>{t('account.readOnly')}</Text></View>
-      </View>
+    <Screen style={styles.dashboardContent}>
+      <AccountScreenHeader showBack={false} titleKey="account.vendorPreview" />
+      <AccountHeader onLogout={() => void logout()} onSettings={openSettings} store={store} user={user} />
 
       {(ordersLoading || productsLoading) ? <LoadingSkeleton /> : (
         <View style={styles.metricsGrid}>
@@ -158,55 +190,53 @@ export function VendorDashboard() {
         </View>
       )}
 
-      <Text style={styles.sectionTitle}>Quick actions</Text>
-      <View style={styles.quickActions}>
-        <AccountMenuCard description={t('account.ordersReadOnlyDescription')} icon="receipt-outline" onPress={() => router.push('/account/orders' as never)} title={t('account.menu.orders')} />
-        <AccountMenuCard description={t('account.productsReadOnlyDescription')} icon="cube-outline" onPress={() => router.push('/account/products' as never)} title={t('account.menu.products')} />
-        <AccountMenuCard description={store ? t('account.storePlaceholder') : t('account.noStore')} disabled={!store} icon="storefront-outline" onPress={openStorePreview} title={t('account.menu.store')} />
-        <AccountMenuCard description={t('account.supportPlaceholder')} disabled icon="help-circle-outline" title={t('account.menu.support')} />
-      </View>
-
       <View style={styles.sectionHeader}>
         <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorOrders')}</Text><Text style={styles.sectionSubtitle}>{t('account.ordersReadOnlyDescription')}</Text></View>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/account/orders' as never)} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.orders')}</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={openOrders} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.orders')}</Text></Pressable>
       </View>
 
       {ordersFailed ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(orders.error, t)} icon="cloud-offline-outline" onAction={orders.refresh} title={t('common.connectionProblem')} /> : null}
       {ordersLoading ? <LoadingSkeleton /> : null}
-      {orders.status === 'empty' ? <EmptyState description={t('account.ordersEmpty')} icon="receipt-outline" title={t('common.noResults')} /> : null}
+      {orders.status === 'empty' ? <DashboardEmptyState onViewOrders={openOrders} t={t} /> : null}
       {orders.status === 'success' ? (
         <>
           <StatusTabs active={statusFilter} counts={orderCounts} onChange={setStatusFilter} />
-          {filteredOrders.length ? filteredOrders.slice(0, 4).map((item) => <VendorOrderCard dateFallback={t('account.dateUnknown')} item={item} key={item.id} />) : <EmptyState description="New wholesale orders will appear here." icon="receipt-outline" title={t('common.noResults')} />}
-          {orders.items.length > 4 ? <Pressable accessibilityRole="button" onPress={() => router.push('/account/orders' as never)} style={styles.viewAll}><Text style={styles.viewAllText}>{t('account.menu.orders')}</Text><Ionicons color={colors.primaryDark} name="arrow-forward" size={16} /></Pressable> : null}
+          {filteredOrders.length ? filteredOrders.slice(0, 3).map((item) => <VendorOrderCard dateFallback={t('account.dateUnknown')} item={item} key={item.id} />) : <DashboardEmptyState onViewOrders={openOrders} t={t} />}
+          {orders.items.length > 3 ? <Pressable accessibilityRole="button" onPress={openOrders} style={styles.viewAll}><Text style={styles.viewAllText}>{t('account.menu.orders')}</Text><Ionicons color={colors.primaryDark} name="arrow-forward" size={16} /></Pressable> : null}
         </>
       ) : null}
 
       <View style={styles.sectionHeader}>
         <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.vendorProducts')}</Text><Text style={styles.sectionSubtitle}>{t('account.productsReadOnlyDescription')}</Text></View>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/account/products' as never)} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.products')}</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={openProducts} style={styles.sectionAction}><Text style={styles.sectionActionText}>{t('account.menu.products')}</Text></Pressable>
       </View>
       {productsFailed && !sharedDataError ? <EmptyState actionLabel={t('common.retry')} description={errorLabel(products.error, t)} icon="cloud-offline-outline" onAction={products.refresh} title={t('common.connectionProblem')} /> : null}
       {productsLoading ? <LoadingSkeleton /> : null}
       {products.status === 'empty' ? <EmptyState description={t('account.productsEmpty')} icon="cube-outline" title={t('common.noResults')} /> : null}
       {products.status === 'success' ? products.items.slice(0, 3).map((item) => <VendorProductPreview item={item} key={item.id} t={t} />) : null}
+
+      <View style={styles.sectionHeader}>
+        <View style={styles.sectionCopy}><Text style={styles.sectionTitle}>{t('account.menu.details')}</Text><Text style={styles.sectionSubtitle}>{t('account.vendorPreviewDescription')}</Text></View>
+      </View>
+      <View style={styles.quickActions}>
+        <View style={styles.shortcutCell}><AccountMenuCard description={t('account.ordersReadOnlyDescription')} icon="receipt-outline" onPress={openOrders} title={t('account.menu.orders')} /></View>
+        <View style={styles.shortcutCell}><AccountMenuCard description={t('account.productsReadOnlyDescription')} icon="cube-outline" onPress={openProducts} title={t('account.menu.products')} /></View>
+        <View style={styles.shortcutCell}><AccountMenuCard description={store ? t('account.storePlaceholder') : t('account.noStore')} disabled={!store} icon="storefront-outline" onPress={openStorePreview} title={t('account.menu.store')} /></View>
+        <View style={styles.shortcutCell}><AccountMenuCard description={t('account.supportPlaceholder')} disabled icon="help-circle-outline" title={t('account.menu.support')} /></View>
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  introRow: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.xl },
-  introCopy: { flex: 1, minWidth: 0 },
-  heading: { ...typography.h2, color: colors.text },
-  subtitle: { ...typography.body, color: colors.mutedText, marginTop: spacing.xs },
-  readOnly: { backgroundColor: colors.primarySoft, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
-  readOnlyText: { ...typography.caption, color: colors.primaryDark, fontWeight: '700' },
+  dashboardContent: { alignSelf: 'center', maxWidth: 980, width: '100%' },
   metricsGrid: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
-  metricCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, flex: 1, minHeight: 88, padding: spacing.md, ...shadows.card },
-  metricValue: { ...typography.h1, color: colors.primaryDark },
+  metricCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, flex: 1, minHeight: 70, padding: spacing.sm, ...shadows.card },
+  metricValue: { ...typography.h2, color: colors.primaryDark, fontSize: 22, lineHeight: 27 },
   metricLabel: { ...typography.caption, color: colors.mutedText, marginTop: spacing.xs },
   sectionTitle: { ...typography.h2, color: colors.text },
-  quickActions: { gap: spacing.sm, marginTop: spacing.sm },
+  quickActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  shortcutCell: { flexBasis: '46%', flexGrow: 1, minWidth: 140 },
   sectionHeader: { alignItems: 'flex-end', flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between', marginTop: spacing.xl },
   sectionCopy: { flex: 1, minWidth: 0 },
   sectionSubtitle: { ...typography.caption, color: colors.mutedText, marginTop: spacing.xs },
@@ -230,6 +260,13 @@ const styles = StyleSheet.create({
   orderTotal: { ...typography.label, color: colors.primaryDark },
   viewAll: { alignItems: 'center', alignSelf: 'center', flexDirection: 'row', gap: spacing.xs, marginTop: spacing.md, minHeight: layout.minTouchTarget, paddingHorizontal: spacing.md },
   viewAllText: { ...typography.label, color: colors.primaryDark },
+  compactEmpty: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm, minHeight: 132, padding: spacing.md, ...shadows.card },
+  compactEmptyIcon: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: radius.pill, height: 44, justifyContent: 'center', width: 44 },
+  compactEmptyCopy: { flex: 1, minWidth: 0 },
+  compactEmptyTitle: { ...typography.label, color: colors.text },
+  compactEmptyDescription: { ...typography.caption, color: colors.mutedText, marginTop: 3 },
+  compactEmptyAction: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, minHeight: layout.minTouchTarget, paddingHorizontal: spacing.xs },
+  compactEmptyActionText: { ...typography.caption, color: colors.primaryDark, fontWeight: '700' },
   productPreview: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm, minHeight: 72, padding: spacing.sm, ...shadows.card },
   productImage: { backgroundColor: colors.surfaceMuted, borderRadius: radius.sm, height: 56, width: 56 },
   productImageFallback: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: radius.sm, height: 56, justifyContent: 'center', width: 56 },
