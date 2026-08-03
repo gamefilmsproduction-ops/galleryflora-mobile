@@ -115,11 +115,20 @@ class GFVW_Test_Chat_Repository {
 	public $schema = true;
 	public $conversation;
 	public $sent;
+	public $insert_count = 0;
 
 	public function schema_ready() { return $this->schema; }
 	public function find_conversation( $order_id ) { return $this->conversation; }
 	public function create_conversation( $order_id, $buyer_user_id, $vendor_user_id ) {
-		$this->conversation = array( 'id' => 1, 'order_id' => $order_id, 'buyer_user_id' => $buyer_user_id, 'vendor_user_id' => $vendor_user_id );
+		$this->conversation = array(
+			'id' => 1,
+			'order_id' => $order_id,
+			'buyer_user_id' => $buyer_user_id,
+			'vendor_user_id' => $vendor_user_id,
+			'last_message_id' => 0,
+			'last_message_at' => null,
+			'updated_at' => null,
+		);
 		return $this->conversation;
 	}
 	public function find_conversation_by_id( $conversation_id ) { return $this->conversation; }
@@ -130,8 +139,20 @@ class GFVW_Test_Chat_Repository {
 		if ( ! $this->conversation || ! in_array( (int) $sender_user_id, array( (int) $this->conversation['buyer_user_id'], (int) $this->conversation['vendor_user_id'] ), true ) ) {
 			return new WP_Error( 'gfvw_chat_not_found', 'Chat conversation was not found.', array( 'status' => 404 ) );
 		}
+		$body = is_string( $body ) ? trim( strip_tags( $body ) ) : '';
+		if ( '' === $body ) {
+			return new WP_Error( 'gfvw_invalid_message', 'A text message is required.', array( 'status' => 422 ) );
+		}
+		if ( strlen( $body ) > 4000 ) {
+			return new WP_Error( 'gfvw_message_too_long', 'The message is too long.', array( 'status' => 422 ) );
+		}
+		$message_id = 10 + $this->insert_count;
+		$this->insert_count++;
 		$this->sent = array( 'sender_user_id' => $sender_user_id, 'body' => $body, 'client_nonce' => $client_nonce );
-		return array( 'id' => 10, 'conversation_id' => $conversation_id, 'sender_user_id' => $sender_user_id, 'body' => $body );
+		$this->conversation['last_message_id'] = $message_id;
+		$this->conversation['last_message_at'] = '2026-08-03 00:00:00';
+		$this->conversation['updated_at'] = '2026-08-03 00:00:00';
+		return array( 'id' => $message_id, 'conversation_id' => $conversation_id, 'sender_user_id' => $sender_user_id, 'body' => $body );
 	}
 	public function fetch_messages( $conversation_id, $before_id = 0, $limit = 50 ) { return array( 'items' => array(), 'has_more' => false, 'next_before_id' => null ); }
 	public function advance_read_cursor( $conversation_id, $user_id, $last_read_message_id ) { return (int) $last_read_message_id; }
@@ -209,7 +230,14 @@ $assert( 20 === $service->resolve_order_participants( 100, 20 )['buyer_user_id']
 $assert( 30 === $service->resolve_order_participants( 100, 20 )['vendor_user_id'], 'client vendor ID cannot override ownership' );
 $sent = $service->send_text_message( 100, 20, 'hello', 'nonce-1' );
 $assert( is_array( $sent ) && 20 === $repository->sent['sender_user_id'], 'sender ID is derived from authenticated caller' );
-$assert( 'gfvw_invalid_message' === $error_code( $service->send_text_message( 100, 20, '' ) ), 'empty message is rejected' );
+$empty_insert_count = $repository->insert_count;
+$empty_last_message_state = serialize( array( $repository->conversation['last_message_id'], $repository->conversation['last_message_at'], $repository->conversation['updated_at'] ) );
+$assert( 'gfvw_invalid_message' === $error_code( $service->send_text_message( 100, 20, '' ) ), 'authorized buyer empty message is rejected' );
+$assert( 'gfvw_invalid_message' === $error_code( $service->send_text_message( 100, 20, '   ' ) ), 'authorized buyer whitespace message is rejected' );
+$assert( 'gfvw_invalid_message' === $error_code( $service->send_text_message( 100, 30, '' ) ), 'authorized vendor empty message is rejected' );
+$assert( $empty_insert_count === $repository->insert_count, 'empty message causes no insert' );
+$assert( $empty_last_message_state === serialize( array( $repository->conversation['last_message_id'], $repository->conversation['last_message_at'], $repository->conversation['updated_at'] ) ), 'empty message does not update last-message state' );
+$assert( is_array( $service->send_text_message( 100, 20, str_repeat( 'x', 4000 ) ) ), 'message of exactly 4000 characters is accepted' );
 $assert( 'gfvw_message_too_long' === $error_code( $service->send_text_message( 100, 20, str_repeat( 'x', 4001 ) ) ), 'message over 4000 characters is rejected' );
 $assert( 'gfvw_chat_not_found' === $error_code( $repository->insert_text_message( 1, 99, 'foreign sender' ) ), 'sender outside stored participants is rejected' );
 $repository->conversation = null;
