@@ -6,6 +6,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class GFVW_REST_Controller {
 	private static $service;
+	private static $product_service;
 
 	public static function register_routes() {
 		register_rest_route(
@@ -19,6 +20,29 @@ final class GFVW_REST_Controller {
 					'page' => array( 'type' => 'integer', 'default' => 1, 'minimum' => 1 ),
 					'per_page' => array( 'type' => 'integer', 'default' => 12, 'minimum' => 1, 'maximum' => 50 ),
 				),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/vendor/products',
+			array(
+				'methods' => \WP_REST_Server::READABLE,
+				'callback' => array( __CLASS__, 'list_products' ),
+				'permission_callback' => array( __CLASS__, 'product_permission' ),
+				'args' => array(
+					'page' => array( 'type' => 'integer', 'default' => 1, 'minimum' => 1 ),
+					'per_page' => array( 'type' => 'integer', 'default' => 12, 'minimum' => 1, 'maximum' => 50 ),
+					'availability' => array( 'type' => 'string', 'default' => 'all', 'enum' => array( 'all', 'active', 'disabled', 'out_of_stock' ) ),
+				),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/vendor/products/(?P<id>[0-9]+)/availability',
+			array(
+				'methods' => \WP_REST_Server::CREATABLE,
+				'callback' => array( __CLASS__, 'set_product_availability' ),
+				'permission_callback' => array( __CLASS__, 'product_permission' ),
 			)
 		);
 		register_rest_route(
@@ -97,10 +121,61 @@ final class GFVW_REST_Controller {
 		return $response;
 	}
 
+	public static function product_permission( $request ) {
+		$user = wp_get_current_user();
+		if ( ! $user || ! $user->exists() ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_auth_required', 'Authentication required.', 401 );
+		}
+		$service = self::product_service();
+		if ( ! $service->dependencies_available() ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_dependencies_unavailable', 'Vendor products are unavailable.', 503 );
+		}
+		if ( ! $service->is_vendor_user( $user->ID ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_vendor_required', 'Vendor access is required.', 403 );
+		}
+		return true;
+	}
+
+	public static function list_products( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$page = max( 1, min( 10000, absint( $request->get_param( 'page' ) ) ) );
+		$per_page = max( 1, min( 50, absint( $request->get_param( 'per_page' ) ) ) );
+		$availability = sanitize_key( (string) $request->get_param( 'availability' ) );
+		$result = self::product_service()->list_products( $user->ID, $page, $per_page, $availability );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		$response = new \WP_REST_Response( $result, 200 );
+		$response->header( 'Cache-Control', 'private, no-store' );
+		return $response;
+	}
+
+	public static function set_product_availability( \WP_REST_Request $request ) {
+		$body = $request->get_json_params();
+		if ( ! is_array( $body ) || 1 !== count( $body ) || ! array_key_exists( 'enabled', $body ) || ! is_bool( $body['enabled'] ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_product_body', 'A boolean enabled value is required.', 400 );
+		}
+		$user = wp_get_current_user();
+		$result = self::product_service()->set_availability( absint( $request['id'] ), $user->ID, $body['enabled'] );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		$response = new \WP_REST_Response( $result, 200 );
+		$response->header( 'Cache-Control', 'private, no-store' );
+		return $response;
+	}
+
 	private static function service() {
 		if ( ! self::$service ) {
 			self::$service = new GFVW_Order_Service();
 		}
 		return self::$service;
+	}
+
+	private static function product_service() {
+		if ( ! self::$product_service ) {
+			self::$product_service = new GFVW_Product_Service();
+		}
+		return self::$product_service;
 	}
 }
