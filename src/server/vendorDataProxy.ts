@@ -40,7 +40,10 @@ function normalizeProduct(product: JsonRecord) {
   if (!id || !Number.isInteger(id)) return null;
   const images = Array.isArray(product.images) ? product.images : [];
   const firstImage = images.find(isRecord);
-  const inStock = typeof product.in_stock === 'boolean' ? product.in_stock : product.stock_status === 'instock' ? true : product.stock_status === 'outofstock' ? false : null;
+  const stockStatus = readString(product.stock_status);
+  const inStock = typeof product.in_stock === 'boolean' ? product.in_stock : stockStatus === 'instock' ? true : stockStatus === 'outofstock' ? false : null;
+  const enabled = typeof product.enabled === 'boolean' ? product.enabled : null;
+  const toggleAllowed = typeof product.toggle_allowed === 'boolean' ? product.toggle_allowed : null;
   return {
     date: readString(product.date_created) ?? readString(product.date),
     id,
@@ -50,8 +53,11 @@ function normalizeProduct(product: JsonRecord) {
     price: readString(product.price) ?? readString(product.regular_price),
     currency: readString(product.currency),
     stockQuantity: readNumber(product.stock_quantity),
-    enabled: product.enabled !== false && product.status !== 'draft',
-    toggleAllowed: product.toggle_allowed !== false,
+    enabled,
+    toggleAllowed,
+    stock_quantity: readNumber(product.stock_quantity),
+    stock_status: stockStatus,
+    toggle_allowed: toggleAllowed,
     slug: readString(product.slug),
     status: readString(product.status) ?? 'unknown',
     stockStatus: readString(product.stock_status) ?? (inStock === null ? 'unknown' : inStock ? 'instock' : 'outofstock'),

@@ -1,14 +1,14 @@
 import { ActivityIndicator, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { colors, spacing, typography } from '@/src/constants/theme';
-import { useI18n } from '@/src/i18n';
 
-export function ProductAvailabilitySwitch({ enabled, pending, onChange }: { enabled: boolean; pending?: boolean; onChange: (enabled: boolean) => void }) {
-  const { t } = useI18n();
+export function ProductAvailabilitySwitch({ enabled, pending, toggleAllowed, onChange }: { enabled: boolean | null; pending?: boolean; toggleAllowed: boolean | null; onChange: (enabled: boolean) => void }) {
+  const availabilityKnown = typeof enabled === 'boolean' && typeof toggleAllowed === 'boolean';
+  const canToggle = availabilityKnown && toggleAllowed === true;
   return <View style={styles.wrap}>
     {pending ? <ActivityIndicator color={colors.primaryDark} size="small" /> : null}
-    <Text style={styles.label}>{enabled ? t('account.inStock') : t('account.statusDraft')}</Text>
-    <Switch accessibilityLabel={t('account.vendorProducts')} disabled={pending} onValueChange={onChange} value={enabled} trackColor={{ false: colors.border, true: colors.primarySoft }} thumbColor={enabled ? colors.primary : colors.mutedText} />
+    <Text style={styles.label}>{pending ? 'Updating…' : !availabilityKnown ? 'Status unavailable' : !canToggle ? 'Managed by platform' : enabled ? 'Active' : 'Disabled'}</Text>
+    <Switch accessibilityLabel="Change product availability" disabled={pending || !canToggle} onValueChange={onChange} value={enabled === true} trackColor={{ false: colors.border, true: colors.primarySoft }} thumbColor={enabled === true ? colors.primary : colors.mutedText} />
   </View>;
 }
 

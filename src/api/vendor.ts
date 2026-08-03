@@ -11,8 +11,8 @@ export type VendorProductSummary = {
   price: string | null;
   currency: string | null;
   stockQuantity: number | null;
-  enabled: boolean;
-  toggleAllowed: boolean;
+  enabled: boolean | null;
+  toggleAllowed: boolean | null;
   slug: string | null;
   status: string;
   stockStatus: string;
@@ -82,20 +82,22 @@ function normalizeProduct(value: unknown): VendorProductSummary | null {
   const raw = value as Record<string, unknown>;
   const id = Number(raw.id);
   if (!Number.isInteger(id) || id <= 0 || typeof raw.name !== 'string') return null;
+  const stockStatus = typeof raw.stock_status === 'string' ? raw.stock_status : typeof raw.stockStatus === 'string' ? raw.stockStatus : 'unknown';
+  const isInStock = typeof raw.isInStock === 'boolean' ? raw.isInStock : stockStatus === 'instock' ? true : stockStatus === 'outofstock' ? false : null;
   return {
     date: typeof raw.date === 'string' ? raw.date : null,
     id,
     image: typeof raw.image === 'string' ? raw.image : null,
-    isInStock: typeof raw.isInStock === 'boolean' ? raw.isInStock : null,
+    isInStock,
     name: raw.name,
     price: typeof raw.price === 'string' ? raw.price : null,
     currency: typeof raw.currency === 'string' ? raw.currency : null,
     stockQuantity: typeof raw.stock_quantity === 'number' ? raw.stock_quantity : null,
-    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : raw.status === 'publish' || raw.status === 'published',
-    toggleAllowed: raw.toggle_allowed !== false,
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : null,
+    toggleAllowed: typeof raw.toggle_allowed === 'boolean' ? raw.toggle_allowed : typeof raw.toggleAllowed === 'boolean' ? raw.toggleAllowed : null,
     slug: typeof raw.slug === 'string' ? raw.slug : null,
     status: typeof raw.status === 'string' ? raw.status : 'unknown',
-    stockStatus: typeof raw.stockStatus === 'string' ? raw.stockStatus : 'unknown',
+    stockStatus,
   };
 }
 
@@ -170,6 +172,7 @@ export function getVendorProducts(token: string | null, page = 1, perPage = 12, 
 
 export async function updateVendorProductAvailability(token: string | null, id: number, enabled: boolean, signal?: AbortSignal) {
   if (!token) throw new VendorApiError('unauthorized', 401);
+  if (!Number.isInteger(id) || id < 1 || typeof enabled !== 'boolean') throw new VendorApiError('invalid', 400);
   const response = await fetch(Platform.OS === 'web' ? `/api/galleryflora/vendor/products/${id}/availability` : `${new URL(config.apiBaseUrl).origin}/wp-json/galleryflora/v1/vendor/products/${id}/availability`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

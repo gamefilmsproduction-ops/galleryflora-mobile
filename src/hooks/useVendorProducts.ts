@@ -17,6 +17,8 @@ export function useVendorProducts(perPage = 12, availability: VendorAvailability
   const [totalPages, setTotalPages] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [itemErrors, setItemErrors] = useState<Record<number, VendorApiError>>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,18 +72,26 @@ export function useVendorProducts(perPage = 12, availability: VendorAvailability
     }
   }, [availability, isLoadingMore, page, perPage, status, token, totalPages]);
 
-  const [updatingId, setUpdatingId] = useState<number | null>(null);
   const toggleAvailability = useCallback(async (id: number, enabled: boolean) => {
-    if (!token || updatingId !== null) return;
+    const target = items.find((item) => item.id === id);
+    if (!token || updatingId !== null || !target || typeof target.enabled !== 'boolean' || target.toggleAllowed !== true || typeof enabled !== 'boolean') return;
     setUpdatingId(id);
-    setError(null);
+    setItemErrors((current) => { const next = { ...current }; delete next[id]; return next; });
     try {
       const updated = await updateVendorProductAvailability(token, id, enabled);
-      if (updated) setItems((current) => current.map((item) => item.id === id ? updated : item));
+      if (updated && typeof updated.enabled === 'boolean' && typeof updated.toggleAllowed === 'boolean') {
+        setItems((current) => {
+          const next = current.map((item) => item.id === id ? updated : item);
+          if (availability === 'active' && !updated.enabled) return next.filter((item) => item.id !== id);
+          if (availability === 'disabled' && updated.enabled) return next.filter((item) => item.id !== id);
+          return next;
+        });
+        setTotal((current) => (availability === 'active' && !updated.enabled) || (availability === 'disabled' && updated.enabled) ? Math.max(0, current - 1) : current);
+      }
     } catch (cause: unknown) {
-      setError(cause instanceof VendorApiError ? cause : new VendorApiError('unavailable'));
+      setItemErrors((current) => ({ ...current, [id]: cause instanceof VendorApiError ? cause : new VendorApiError('unavailable') }));
     } finally { setUpdatingId(null); }
-  }, [token, updatingId]);
+  }, [availability, items, token, updatingId]);
 
-  return { error, hasMore: page > 0 && page < totalPages, isLoadingMore, items, loadMore, refresh, status, total, toggleAvailability, updatingId };
+  return { error, hasMore: page > 0 && page < totalPages, isLoadingMore, itemErrors, items, loadMore, refresh, status, total, toggleAvailability, updatingId };
 }
