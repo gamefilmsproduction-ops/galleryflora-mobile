@@ -216,18 +216,27 @@ $assert = static function ( $condition, $message ) use ( &$assertions ) {
 	}
 };
 $code = static function ( $value ) { return is_wp_error( $value ) ? $value->get_error_code() : null; };
+$require_array = static function ( $value, $message ) use ( $code ) {
+	if ( is_array( $value ) ) {
+		return $value;
+	}
+	$error_code = is_wp_error( $value ) ? (string) $code( $value ) : 'not_array';
+	$error_code = preg_replace( '/[^a-z0-9_-]/i', '_', $error_code );
+	fwrite( STDERR, "FAIL: {$message} [code={$error_code}]\n" );
+	exit( 1 );
+};
 $service = new \GFVW\GFVW_Chat_Service( new GFVW_Test_Chat_Message_Repository(), new GFVW_Test_Chat_Order_Service() );
 $repository = ( new ReflectionObject( $service ) )->getProperty( 'repository' );
 $repository->setAccessible( true );
 $repository = $repository->getValue( $service );
 
-$opened = $service->open_conversation( 100, 20 );
+$opened = $require_array( $service->open_conversation( 100, 20 ), 'buyer conversation result must be an array' );
 $assert( is_array( $opened ) && 'vendor' === $opened['counterpart']['role'], 'buyer opens supported order conversation' );
-$vendor_open = $service->open_conversation( 100, 30 );
+$vendor_open = $require_array( $service->open_conversation( 100, 30 ), 'vendor conversation result must be an array' );
 $assert( is_array( $vendor_open ) && $opened['id'] === $vendor_open['id'], 'vendor opens the same conversation' );
-$repeat = $service->open_conversation( 100, 20 );
+$repeat = $require_array( $service->open_conversation( 100, 20 ), 'repeated conversation result must be an array' );
 $assert( is_array( $repeat ) && $opened['id'] === $repeat['id'], 'repeated open is idempotent' );
-$list = $service->list_conversations( 20, 1, 20 );
+$list = $require_array( $service->list_conversations( 20, 1, 20 ), 'conversation list result must be an array' );
 $assert( is_array( $list ) && 1 === count( $list['items'] ) && ! isset( $list['items'][0]['buyer_user_id'] ), 'conversation list is participant scoped and normalized' );
 $assert( 'gfvw_chat_not_found' === $code( $service->open_conversation( 100, 21 ) ), 'foreign user is not found' );
 $assert( 'gfvw_chat_not_found' === $code( $service->open_conversation( 100, 99 ) ), 'administrator is not found' );
@@ -238,10 +247,10 @@ $repository->conversations[1]['vendor_user_id'] = 31;
 $assert( 'gfvw_chat_not_found' === $code( $service->fetch_conversation_messages( 1, 20 ) ), 'stored participant mismatch is not found' );
 $repository->conversations[1]['vendor_user_id'] = 30;
 
-$sent = $service->send_conversation_message( 1, 20, 'Hello <b>flowers</b>' );
+$sent = $require_array( $service->send_conversation_message( 1, 20, 'Hello <b>flowers</b>' ), 'buyer message result must be an array' );
 $assert( is_array( $sent ) && 'Hello flowers' === $sent['body'] && true === $sent['is_mine'], 'valid buyer text is normalized' );
 $assert( 0 === $sent['attachment_count'] && ! isset( $sent['sender_user_id'] ), 'message response has no sender ID and no attachments' );
-$vendor_sent = $service->send_conversation_message( 1, 30, 'Vendor reply' );
+$vendor_sent = $require_array( $service->send_conversation_message( 1, 30, 'Vendor reply' ), 'vendor message result must be an array' );
 $assert( is_array( $vendor_sent ) && true === $vendor_sent['is_mine'], 'valid vendor text is accepted' );
 $insert_before_rejections = $repository->insert_count;
 $state_before_rejections = serialize( $repository->conversations[1] );
@@ -252,30 +261,30 @@ $assert( $insert_before_rejections === $repository->insert_count && $state_befor
 $assert( is_array( $service->send_conversation_message( 1, 20, str_repeat( 'x', 4000 ) ) ), '4000 characters are accepted' );
 $assert( 'gfvw_message_too_long' === $code( $service->send_conversation_message( 1, 20, str_repeat( 'x', 4001 ) ) ), '4001 characters are rejected' );
 
-$nonce_message = $service->send_conversation_message( 1, 20, 'nonce body', 'same-nonce' );
+$nonce_message = $require_array( $service->send_conversation_message( 1, 20, 'nonce body', 'same-nonce' ), 'nonce message result must be an array' );
 $count_after_nonce = $repository->insert_count;
-$nonce_retry = $service->send_conversation_message( 1, 20, 'different body', 'same-nonce' );
-$assert( is_array( $nonce_retry ) && $nonce_message['id'] === $nonce_retry['id'] && $count_after_nonce === $repository->insert_count, 'same sender nonce is idempotent' );
-$other_sender_nonce = $service->send_conversation_message( 1, 30, 'same nonce by vendor', 'same-nonce' );
-$assert( is_array( $other_sender_nonce ) && $other_sender_nonce['id'] !== $nonce_message['id'], 'nonce is scoped to sender and conversation' );
-$other_conversation = $service->open_conversation( 300, 20 );
-$other_conversation_id = is_array( $other_conversation ) ? (int) $other_conversation['id'] : 0;
-$other_conversation_nonce = $service->send_conversation_message( $other_conversation_id, 20, 'same nonce elsewhere', 'same-nonce' );
-$assert( is_array( $other_conversation_nonce ) && $other_conversation_nonce['id'] !== $nonce_message['id'], 'nonce is scoped to conversation' );
-$vendor_unread = $service->send_conversation_message( $other_conversation_id, 30, 'vendor unread' );
+$nonce_retry = $require_array( $service->send_conversation_message( 1, 20, 'different body', 'same-nonce' ), 'nonce retry result must be an array' );
+$assert( $nonce_message['id'] === $nonce_retry['id'] && $count_after_nonce === $repository->insert_count, 'same sender nonce is idempotent' );
+$other_sender_nonce = $require_array( $service->send_conversation_message( 1, 30, 'same nonce by vendor', 'same-nonce' ), 'other sender nonce result must be an array' );
+$assert( $other_sender_nonce['id'] !== $nonce_message['id'], 'nonce is scoped to sender and conversation' );
+$other_conversation = $require_array( $service->open_conversation( 300, 20 ), 'second conversation result must be an array' );
+$other_conversation_id = (int) $other_conversation['id'];
+$other_conversation_nonce = $require_array( $service->send_conversation_message( $other_conversation_id, 20, 'same nonce elsewhere', 'same-nonce' ), 'cross-conversation nonce result must be an array' );
+$assert( $other_conversation_nonce['id'] !== $nonce_message['id'], 'nonce is scoped to conversation' );
+$vendor_unread = $require_array( $service->send_conversation_message( $other_conversation_id, 30, 'vendor unread' ), 'vendor unread message result must be an array' );
 $page_latest = $other_conversation_nonce;
-for ( $index = 1; $index <= 4; $index++ ) { $page_latest = $service->send_conversation_message( $other_conversation_id, 20, 'page ' . $index ); }
+for ( $index = 1; $index <= 4; $index++ ) { $page_latest = $require_array( $service->send_conversation_message( $other_conversation_id, 20, 'page ' . $index ), 'pagination message result must be an array' ); }
 
-$rate_open = $service->open_conversation( 200, 20 );
+$rate_open = $require_array( $service->open_conversation( 200, 20 ), 'rate-limit conversation result must be an array' );
 $rate_repository = $repository;
-$first_rate = $service->send_conversation_message( $rate_open['id'], 20, 'rate nonce', 'rate-nonce' );
+$first_rate = $require_array( $service->send_conversation_message( $rate_open['id'], 20, 'rate nonce', 'rate-nonce' ), 'rate-limit nonce result must be an array' );
 for ( $index = 1; $index < 20; $index++ ) { $service->send_conversation_message( $rate_open['id'], 20, 'rate ' . $index ); }
 $rate_state = serialize( $rate_repository->conversations[ $rate_open['id'] ] );
 $assert( is_array( $service->send_conversation_message( $rate_open['id'], 20, 'rate nonce retry', 'rate-nonce' ) ) && $first_rate['id'] === $service->send_conversation_message( $rate_open['id'], 20, 'rate nonce retry', 'rate-nonce' )['id'], 'idempotent retry bypasses rate limit' );
 $assert( 'gfvw_chat_rate_limited' === $code( $service->send_conversation_message( $rate_open['id'], 20, 'rate overflow' ) ), '21st new message is rate limited' );
 $assert( $rate_state === serialize( $rate_repository->conversations[ $rate_open['id'] ] ), 'rate-limited message has no state mutation' );
 
-$page = $service->fetch_conversation_messages( $other_conversation_id, 20, $page_latest['id'] + 1, 2 );
+$page = $require_array( $service->fetch_conversation_messages( $other_conversation_id, 20, $page_latest['id'] + 1, 2 ), 'message page result must be an array' );
 $assert( is_array( $page ) && true === $page['has_more'] && count( $page['items'] ) === 2, 'cursor pagination returns an older page' );
 $assert( $page['items'][0]['id'] < $page['items'][1]['id'] && null !== $page['next_before_id'], 'messages are oldest to newest with cursor' );
 $assert( false === strpos( json_encode( $page ), 'rate nonce' ), 'messages from another conversation do not leak' );
@@ -284,11 +293,11 @@ $service->fetch_conversation_messages( $other_conversation_id, 20, 0, 50 );
 $assert( 0 === $repository->get_participant_read_cursor( $other_conversation_id, 20 ), 'listing messages does not mark them read' );
 $unread_before = $repository->unread_count( $other_conversation_id, 20 );
 $assert( $unread_before >= 1, 'unread count includes the other participant' );
-$read = $service->mark_conversation_read( $other_conversation_id, 20, $other_conversation_nonce['id'] );
+$read = $require_array( $service->mark_conversation_read( $other_conversation_id, 20, $other_conversation_nonce['id'] ), 'read cursor result must be an array' );
 $assert( is_array( $read ) && $read['last_read_message_id'] === $other_conversation_nonce['id'], 'read cursor advances' );
-$backwards = $service->mark_conversation_read( $other_conversation_id, 20, 1 );
+$backwards = $require_array( $service->mark_conversation_read( $other_conversation_id, 20, 0 ), 'backwards read cursor result must be an array' );
 $assert( $backwards['last_read_message_id'] === $read['last_read_message_id'], 'read cursor never moves backwards' );
-$clamped = $service->mark_conversation_read( $other_conversation_id, 20, 999999 );
+$clamped = $require_array( $service->mark_conversation_read( $other_conversation_id, 20, 999999 ), 'clamped read cursor result must be an array' );
 $assert( $clamped['last_read_message_id'] >= $read['last_read_message_id'], 'read cursor clamps beyond latest' );
 $assert( 0 === $clamped['unread_count'], 'own messages are not unread after read cursor advances' );
 $assert( 'gfvw_invalid_message' === $code( $service->mark_conversation_read( $other_conversation_id, 20, $first_rate['id'] ) ), 'read cursor rejects another conversation message' );
