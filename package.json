@@ -37,6 +37,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "safety:check": "node scripts/safety-check.mjs",
+    "plugin:zip": "node scripts/build-galleryflora-plugin-zip.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint app src",
     "export:web": "expo export --platform web"
