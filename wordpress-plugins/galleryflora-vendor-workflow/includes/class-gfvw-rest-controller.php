@@ -8,6 +8,7 @@ final class GFVW_REST_Controller {
 	private static $service;
 	private static $product_service;
 	private static $account_service;
+	private static $chat_service;
 
 	public static function register_routes() {
 		register_rest_route(
@@ -84,6 +85,51 @@ final class GFVW_REST_Controller {
 				'methods' => \WP_REST_Server::CREATABLE,
 				'callback' => array( __CLASS__, 'account_password' ),
 				'permission_callback' => array( __CLASS__, 'account_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/orders/(?P<id>[0-9]+)/chat',
+			array(
+				'methods' => \WP_REST_Server::CREATABLE,
+				'callback' => array( __CLASS__, 'open_chat' ),
+				'permission_callback' => array( __CLASS__, 'chat_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/chats',
+			array(
+				'methods' => \WP_REST_Server::READABLE,
+				'callback' => array( __CLASS__, 'list_chats' ),
+				'permission_callback' => array( __CLASS__, 'chat_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/chats/(?P<id>[0-9]+)/messages',
+			array(
+				'methods' => \WP_REST_Server::READABLE,
+				'callback' => array( __CLASS__, 'get_chat_messages' ),
+				'permission_callback' => array( __CLASS__, 'chat_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/chats/(?P<id>[0-9]+)/messages',
+			array(
+				'methods' => \WP_REST_Server::CREATABLE,
+				'callback' => array( __CLASS__, 'send_chat_message' ),
+				'permission_callback' => array( __CLASS__, 'chat_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/chats/(?P<id>[0-9]+)/read',
+			array(
+				'methods' => \WP_REST_Server::CREATABLE,
+				'callback' => array( __CLASS__, 'mark_chat_read' ),
+				'permission_callback' => array( __CLASS__, 'chat_permission' ),
 			)
 		);
 		register_rest_route(
@@ -166,6 +212,110 @@ final class GFVW_REST_Controller {
 		$user = wp_get_current_user();
 		$result = self::account_service()->update_password( $user->ID, $request->get_json_params() );
 		return is_wp_error( $result ) ? $result : new \WP_REST_Response( $result, 200 );
+	}
+
+	public static function chat_permission( $request ) {
+		$user = wp_get_current_user();
+		if ( ! $user || ! $user->exists() ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_auth_required', 'Authentication required.', 401 );
+		}
+		return true;
+	}
+
+	public static function open_chat( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$result = self::chat_service()->open_conversation( absint( $request['id'] ), (int) $user->ID );
+		return self::chat_response( $result );
+	}
+
+	public static function list_chats( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$page = self::pagination_value( $request, 'page', 1, 10000 );
+		$per_page = self::pagination_value( $request, 'per_page', 20, 50 );
+		if ( is_wp_error( $page ) ) {
+			return $page;
+		}
+		if ( is_wp_error( $per_page ) ) {
+			return $per_page;
+		}
+		$result = self::chat_service()->list_conversations( (int) $user->ID, $page, $per_page );
+		return self::chat_response( $result );
+	}
+
+	public static function get_chat_messages( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$before_id = $request->get_param( 'before_id' );
+		if ( null === $before_id || '' === $before_id ) {
+			$before_id = 0;
+		} elseif ( ! self::positive_integer( $before_id ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_cursor', 'The message cursor is invalid.', 400 );
+		}
+		$per_page = self::pagination_value( $request, 'per_page', 30, 50 );
+		if ( is_wp_error( $per_page ) ) {
+			return $per_page;
+		}
+		$result = self::chat_service()->fetch_conversation_messages( absint( $request['id'] ), (int) $user->ID, (int) $before_id, $per_page );
+		return self::chat_response( $result );
+	}
+
+	public static function send_chat_message( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$authorization = self::chat_service()->authorize_conversation_access( absint( $request['id'] ), (int) $user->ID );
+		if ( is_wp_error( $authorization ) ) {
+			return $authorization;
+		}
+		$body = $request->get_json_params();
+		if ( ! is_array( $body ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_message', 'A text message is required.', 400 );
+		}
+		$keys = array_keys( $body );
+		$unsupported = array_intersect( $keys, array( 'attachment', 'attachments', 'media', 'files' ) );
+		if ( $unsupported ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_attachments_not_supported', 'Attachments are not supported.', 400 );
+		}
+		if ( array_diff( $keys, array( 'text', 'client_nonce' ) ) || ! array_key_exists( 'text', $body ) || ! is_string( $body['text'] ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_message', 'A text message is required.', 400 );
+		}
+		$nonce = array_key_exists( 'client_nonce', $body ) ? $body['client_nonce'] : null;
+		if ( null !== $nonce && ! is_string( $nonce ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_message', 'The message is invalid.', 400 );
+		}
+		$result = self::chat_service()->send_conversation_message( absint( $request['id'] ), (int) $user->ID, $body['text'], $nonce );
+		return self::chat_response( $result );
+	}
+
+	public static function mark_chat_read( \WP_REST_Request $request ) {
+		$body = $request->get_json_params();
+		if ( ! is_array( $body ) || 1 !== count( $body ) || ! array_key_exists( 'last_read_message_id', $body ) || ! self::positive_integer( $body['last_read_message_id'] ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_cursor', 'The read cursor is invalid.', 400 );
+		}
+		$user = wp_get_current_user();
+		$result = self::chat_service()->mark_conversation_read( absint( $request['id'] ), (int) $user->ID, $body['last_read_message_id'] );
+		return self::chat_response( $result );
+	}
+
+	private static function chat_response( $result ) {
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		$response = new \WP_REST_Response( $result, 200 );
+		$response->header( 'Cache-Control', 'private, no-store' );
+		return $response;
+	}
+
+	private static function pagination_value( $request, $name, $default, $maximum ) {
+		$value = $request->get_param( $name );
+		if ( null === $value || '' === $value ) {
+			return $default;
+		}
+		if ( ! self::positive_integer( $value ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_pagination', 'Pagination is invalid.', 400 );
+		}
+		return min( $maximum, (int) $value );
+	}
+
+	private static function positive_integer( $value ) {
+		return is_int( $value ) ? $value > 0 : ( is_string( $value ) && ctype_digit( $value ) && (int) $value > 0 );
 	}
 
 	public static function vendor_permission( $request ) {
@@ -289,5 +439,12 @@ final class GFVW_REST_Controller {
 			self::$account_service = new GFVW_Account_Service();
 		}
 		return self::$account_service;
+	}
+
+	private static function chat_service() {
+		if ( ! self::$chat_service ) {
+			self::$chat_service = new GFVW_Chat_Service();
+		}
+		return self::$chat_service;
 	}
 }

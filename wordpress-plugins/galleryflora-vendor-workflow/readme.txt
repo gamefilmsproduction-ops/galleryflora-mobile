@@ -2,7 +2,7 @@
 Contributors: galleryflora
 Requires at least: 6.4
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 
 == Description ==
@@ -23,6 +23,11 @@ WooCommerce or the required Dokan ownership helpers are unavailable.
 * GET, PATCH /wp-json/galleryflora/v1/account/addresses
 * GET, PATCH /wp-json/galleryflora/v1/account/profile
 * POST /wp-json/galleryflora/v1/account/password
+* POST /wp-json/galleryflora/v1/account/orders/{id}/chat
+* GET /wp-json/galleryflora/v1/account/chats
+* GET /wp-json/galleryflora/v1/account/chats/{id}/messages
+* POST /wp-json/galleryflora/v1/account/chats/{id}/messages
+* POST /wp-json/galleryflora/v1/account/chats/{id}/read
 
 Only the four sequential fulfillment actions are accepted: accept, start_preparing, mark_ready,
 and hand_to_delivery.

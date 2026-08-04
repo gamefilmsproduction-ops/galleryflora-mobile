@@ -38,7 +38,7 @@ final class GFVW_Chat_Repository {
 			ARRAY_A
 		);
 		if ( false === $row ) {
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		return is_array( $row ) ? $this->normalize_conversation( $row ) : null;
 	}
@@ -60,6 +60,23 @@ final class GFVW_Chat_Repository {
 		return $this->normalize_conversation( $row );
 	}
 
+	public function find_latest_message( $conversation_id ) {
+		if ( ! $this->ready() || ! $this->positive_id( $conversation_id ) ) {
+			return null;
+		}
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT id,conversation_id,sender_user_id,body,attachment_count,client_nonce,created_at FROM {$this->tables['messages']} WHERE conversation_id=%d ORDER BY id DESC LIMIT 1",
+				(int) $conversation_id
+			),
+			ARRAY_A
+		);
+		if ( false === $row ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		return is_array( $row ) ? $this->normalize_message( $row ) : null;
+	}
+
 	public function create_conversation( $order_id, $buyer_user_id, $vendor_user_id ) {
 		if ( ! $this->ready() || ! $this->positive_id( $order_id ) || ! $this->positive_id( $buyer_user_id ) || ! $this->positive_id( $vendor_user_id ) ) {
 			return $this->error( 'gfvw_chat_not_found', 'Chat conversation was not found.', 404 );
@@ -73,7 +90,10 @@ final class GFVW_Chat_Repository {
 		}
 
 		$now = gmdate( 'Y-m-d H:i:s' );
-		$this->wpdb->query( 'START TRANSACTION' );
+		$started = $this->wpdb->query( 'START TRANSACTION' );
+		if ( false === $started ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
 		$inserted = $this->wpdb->query(
 			$this->wpdb->prepare(
 				"INSERT IGNORE INTO {$this->tables['conversations']} (order_id,buyer_user_id,vendor_user_id,status,created_at,updated_at) VALUES (%d,%d,%d,'open',%s,%s)",
@@ -86,12 +106,12 @@ final class GFVW_Chat_Repository {
 		);
 		if ( false === $inserted ) {
 			$this->wpdb->query( 'ROLLBACK' );
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		$this->wpdb->query( 'COMMIT' );
 		$created = $this->find_conversation( $order_id );
 		if ( ! is_array( $created ) || ! $this->participants_match( $created, $order_id, $buyer_user_id, $vendor_user_id ) ) {
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		return $created;
 	}
@@ -116,7 +136,44 @@ final class GFVW_Chat_Repository {
 			$query = $this->wpdb->prepare( $sql, (int) $participant_id, (int) $participant_id, $limit );
 		}
 		$rows = $this->wpdb->get_col( $query );
-		return false === $rows ? $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 ) : ( is_array( $rows ) ? array_map( 'intval', $rows ) : array() );
+		return false === $rows ? $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 ) : ( is_array( $rows ) ? array_map( 'intval', $rows ) : array() );
+	}
+
+	public function list_conversations( $participant_id, $page = 1, $per_page = 20 ) {
+		if ( ! $this->ready() || ! $this->positive_id( $participant_id ) ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$page = max( 1, (int) $page );
+		$per_page = max( 1, min( 50, (int) $per_page ) );
+		$count = $this->wpdb->get_var(
+			$this->wpdb->prepare(
+				"SELECT COUNT(*) FROM {$this->tables['conversations']} WHERE buyer_user_id=%d OR vendor_user_id=%d",
+				(int) $participant_id,
+				(int) $participant_id
+			)
+		);
+		if ( false === $count ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$offset = ( $page - 1 ) * $per_page;
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT id,order_id,buyer_user_id,vendor_user_id,last_message_id,last_message_at,status,created_at,updated_at FROM {$this->tables['conversations']} WHERE buyer_user_id=%d OR vendor_user_id=%d ORDER BY updated_at DESC,id DESC LIMIT %d OFFSET %d",
+				(int) $participant_id,
+				(int) $participant_id,
+				$per_page,
+				$offset
+			),
+			ARRAY_A
+		);
+		if ( ! is_array( $rows ) ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$items = array();
+		foreach ( $rows as $row ) {
+			$items[] = $this->normalize_conversation( $row );
+		}
+		return array( 'items' => $items, 'total' => max( 0, (int) $count ) );
 	}
 
 	public function insert_text_message( $conversation_id, $sender_user_id, $body, $client_nonce = null ) {
@@ -129,31 +186,61 @@ final class GFVW_Chat_Repository {
 		}
 		$body = $this->plain_text( $body );
 		if ( '' === $body ) {
-			return $this->error( 'gfvw_invalid_message', 'A text message is required.', 422 );
+			return $this->error( 'gfvw_invalid_message', 'A text message is required.', 400 );
 		}
 		if ( $this->text_length( $body ) > 4000 ) {
-			return $this->error( 'gfvw_message_too_long', 'The message is too long.', 422 );
+			return $this->error( 'gfvw_message_too_long', 'The message is too long.', 400 );
 		}
 		$client_nonce = is_string( $client_nonce ) ? trim( $client_nonce ) : '';
 		if ( $this->text_length( $client_nonce ) > 64 ) {
-			return $this->error( 'gfvw_invalid_message', 'The message is invalid.', 422 );
+			return $this->error( 'gfvw_invalid_message', 'The message is invalid.', 400 );
+		}
+		$started = $this->wpdb->query( 'START TRANSACTION' );
+		if ( false === $started ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$locked = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT id FROM {$this->tables['conversations']} WHERE id=%d FOR UPDATE", (int) $conversation_id ),
+			ARRAY_A
+		);
+		if ( ! is_array( $locked ) ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return $this->error( 'gfvw_chat_not_found', 'Chat conversation was not found.', 404 );
 		}
 		if ( '' !== $client_nonce ) {
 			$existing = $this->wpdb->get_row(
 				$this->wpdb->prepare(
-					"SELECT id,conversation_id,sender_user_id,body,attachment_count,client_nonce,created_at FROM {$this->tables['messages']} WHERE conversation_id=%d AND client_nonce=%s LIMIT 1",
+					"SELECT id,conversation_id,sender_user_id,body,attachment_count,client_nonce,created_at FROM {$this->tables['messages']} WHERE conversation_id=%d AND sender_user_id=%d AND client_nonce=%s LIMIT 1",
 					(int) $conversation_id,
+					(int) $sender_user_id,
 					$client_nonce
 				),
 				ARRAY_A
 			);
 			if ( is_array( $existing ) ) {
+				$this->wpdb->query( 'COMMIT' );
 				return $this->normalize_message( $existing );
 			}
 		}
-
 		$now = gmdate( 'Y-m-d H:i:s' );
-		$this->wpdb->query( 'START TRANSACTION' );
+		$since = gmdate( 'Y-m-d H:i:s', time() - 60 );
+		$recent = $this->wpdb->get_var(
+			$this->wpdb->prepare(
+				"SELECT COUNT(*) FROM {$this->tables['messages']} WHERE conversation_id=%d AND sender_user_id=%d AND created_at>=%s",
+				(int) $conversation_id,
+				(int) $sender_user_id,
+				$since
+			)
+		);
+		if ( false === $recent ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		if ( (int) $recent >= 20 ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return $this->error( 'gfvw_chat_rate_limited', 'Message sending is temporarily limited.', 429 );
+		}
+
 		$inserted = $this->wpdb->query(
 			$this->wpdb->prepare(
 				"INSERT INTO {$this->tables['messages']} (conversation_id,sender_user_id,body,attachment_count,client_nonce,created_at) VALUES (%d,%d,%s,0,%s,%s)",
@@ -167,7 +254,7 @@ final class GFVW_Chat_Repository {
 		$message_id = (int) ( $this->wpdb->insert_id ?? 0 );
 		if ( false === $inserted || $message_id < 1 ) {
 			$this->wpdb->query( 'ROLLBACK' );
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		$updated = $this->wpdb->query(
 			$this->wpdb->prepare(
@@ -180,11 +267,11 @@ final class GFVW_Chat_Repository {
 		);
 		if ( false === $updated ) {
 			$this->wpdb->query( 'ROLLBACK' );
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		$this->wpdb->query( 'COMMIT' );
 		$message = $this->get_message( $message_id );
-		return is_array( $message ) ? $message : $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+		return is_array( $message ) ? $message : $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 	}
 
 	public function fetch_messages( $conversation_id, $before_id = 0, $limit = 50 ) {
@@ -200,7 +287,7 @@ final class GFVW_Chat_Repository {
 		}
 		$rows = $this->wpdb->get_results( $query, ARRAY_A );
 		if ( ! is_array( $rows ) ) {
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		$has_more = count( $rows ) > $limit;
 		if ( $has_more ) {
@@ -223,18 +310,32 @@ final class GFVW_Chat_Repository {
 		}
 		$value = $this->wpdb->get_var( $this->wpdb->prepare( "SELECT last_read_message_id FROM {$this->tables['reads']} WHERE conversation_id=%d AND user_id=%d LIMIT 1", (int) $conversation_id, (int) $user_id ) );
 		if ( false === $value ) {
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		return is_numeric( $value ) ? max( 0, (int) $value ) : 0;
 	}
 
 	public function advance_read_cursor( $conversation_id, $user_id, $last_read_message_id ) {
 		if ( ! $this->ready() || ! $this->positive_id( $conversation_id ) || ! $this->positive_id( $user_id ) || ! is_numeric( $last_read_message_id ) || (int) $last_read_message_id < 0 ) {
-			return $this->error( 'gfvw_invalid_message', 'The read cursor is invalid.', 422 );
+			return $this->error( 'gfvw_invalid_message', 'The read cursor is invalid.', 400 );
+		}
+		if ( $this->positive_id( $last_read_message_id ) ) {
+			$message_conversation = $this->wpdb->get_var(
+				$this->wpdb->prepare(
+					"SELECT conversation_id FROM {$this->tables['messages']} WHERE id=%d LIMIT 1",
+					(int) $last_read_message_id
+				)
+			);
+			if ( false === $message_conversation ) {
+				return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+			}
+			if ( is_numeric( $message_conversation ) && (int) $message_conversation !== (int) $conversation_id ) {
+				return $this->error( 'gfvw_invalid_message', 'The read cursor is invalid.', 400 );
+			}
 		}
 		$latest = $this->wpdb->get_var( $this->wpdb->prepare( "SELECT MAX(id) FROM {$this->tables['messages']} WHERE conversation_id=%d", (int) $conversation_id ) );
 		if ( false === $latest ) {
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		$last_read_message_id = min( (int) $last_read_message_id, is_numeric( $latest ) ? max( 0, (int) $latest ) : 0 );
 		$now = gmdate( 'Y-m-d H:i:s' );
@@ -247,7 +348,7 @@ final class GFVW_Chat_Repository {
 				$now
 			)
 		);
-		return false === $result ? $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 ) : $this->get_participant_read_cursor( $conversation_id, $user_id );
+		return false === $result ? $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 ) : $this->get_participant_read_cursor( $conversation_id, $user_id );
 	}
 
 	public function unread_count( $conversation_id, $user_id ) {
@@ -260,7 +361,7 @@ final class GFVW_Chat_Repository {
 		}
 		$value = $this->wpdb->get_var( $this->wpdb->prepare( "SELECT COUNT(*) FROM {$this->tables['messages']} WHERE conversation_id=%d AND id>%d AND sender_user_id<>%d", (int) $conversation_id, $cursor, (int) $user_id ) );
 		if ( false === $value ) {
-			return $this->error( 'gfvw_internal_error', 'Chat data is unavailable.', 500 );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 		}
 		return is_numeric( $value ) ? max( 0, (int) $value ) : 0;
 	}
