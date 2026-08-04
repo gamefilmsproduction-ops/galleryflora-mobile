@@ -109,6 +109,7 @@ function dokan_is_sub_order( $order ) {
 
 require_once __DIR__ . '/../includes/class-gfvw-response-normalizer.php';
 require_once __DIR__ . '/../includes/class-gfvw-order-service.php';
+require_once __DIR__ . '/../includes/class-gfvw-chat-attachment-service.php';
 require_once __DIR__ . '/../includes/class-gfvw-chat-service.php';
 
 class GFVW_Test_Chat_Repository {

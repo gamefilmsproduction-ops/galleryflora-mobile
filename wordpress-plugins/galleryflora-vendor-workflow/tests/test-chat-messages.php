@@ -49,6 +49,7 @@ class WP_REST_Request implements ArrayAccess {
 function wp_get_current_user() { return (object) array( 'ID' => 20 ); }
 
 require_once __DIR__ . '/../includes/class-gfvw-response-normalizer.php';
+require_once __DIR__ . '/../includes/class-gfvw-chat-attachment-service.php';
 require_once __DIR__ . '/../includes/class-gfvw-chat-service.php';
 
 class GFVW_Test_Chat_Order {

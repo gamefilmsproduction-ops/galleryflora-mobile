@@ -21,8 +21,8 @@ require_once __DIR__ . '/includes/class-gfvw-account-service.php';
 require_once __DIR__ . '/includes/class-gfvw-rest-controller.php';
 require_once __DIR__ . '/includes/class-gfvw-chat-schema.php';
 require_once __DIR__ . '/includes/class-gfvw-chat-repository.php';
-require_once __DIR__ . '/includes/class-gfvw-chat-service.php';
 require_once __DIR__ . '/includes/class-gfvw-chat-attachment-service.php';
+require_once __DIR__ . '/includes/class-gfvw-chat-service.php';
 
 add_action( 'rest_api_init', array( 'GFVW\\GFVW_REST_Controller', 'register_routes' ) );
 add_action( 'rest_api_init', array( 'GFVW\\GFVW_REST_Controller', 'register_attachment_routes' ), 20 );
