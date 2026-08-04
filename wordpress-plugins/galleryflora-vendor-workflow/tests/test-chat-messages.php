@@ -258,9 +258,10 @@ $nonce_retry = $service->send_conversation_message( 1, 20, 'different body', 'sa
 $assert( is_array( $nonce_retry ) && $nonce_message['id'] === $nonce_retry['id'] && $count_after_nonce === $repository->insert_count, 'same sender nonce is idempotent' );
 $other_sender_nonce = $service->send_conversation_message( 1, 30, 'same nonce by vendor', 'same-nonce' );
 $assert( is_array( $other_sender_nonce ) && $other_sender_nonce['id'] !== $nonce_message['id'], 'nonce is scoped to sender and conversation' );
-$other_conversation_nonce = $service->send_conversation_message( 300, 20, 'same nonce elsewhere', 'same-nonce' );
+$other_conversation = $service->open_conversation( 300, 20 );
+$other_conversation_id = is_array( $other_conversation ) ? (int) $other_conversation['id'] : 0;
+$other_conversation_nonce = $service->send_conversation_message( $other_conversation_id, 20, 'same nonce elsewhere', 'same-nonce' );
 $assert( is_array( $other_conversation_nonce ) && $other_conversation_nonce['id'] !== $nonce_message['id'], 'nonce is scoped to conversation' );
-$other_conversation_id = 2;
 $vendor_unread = $service->send_conversation_message( $other_conversation_id, 30, 'vendor unread' );
 $page_latest = $other_conversation_nonce;
 for ( $index = 1; $index <= 4; $index++ ) { $page_latest = $service->send_conversation_message( $other_conversation_id, 20, 'page ' . $index ); }
