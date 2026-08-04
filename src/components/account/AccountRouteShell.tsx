@@ -17,6 +17,7 @@ type AccountRouteShellProps = {
   descriptionKey: TranslationKey;
   hideDescription?: boolean;
   requiredRole?: AccountRole;
+  title?: string;
   titleKey: TranslationKey;
   workspaceTab?: SellerWorkspaceTab;
 };
@@ -25,7 +26,7 @@ function isVendor(user: AuthenticatedUser) {
   return user.accountType === 'vendor' || user.isVendor || user.roles.some((role) => ['seller', 'vendor'].includes(role.toLowerCase()));
 }
 
-export function AccountRouteShell({ children, descriptionKey, hideDescription = false, requiredRole, titleKey, workspaceTab = 'more' }: AccountRouteShellProps) {
+export function AccountRouteShell({ children, descriptionKey, hideDescription = false, requiredRole, title, titleKey, workspaceTab = 'more' }: AccountRouteShellProps) {
   const { isAuthenticated, isLoading, user } = useAuth();
   const { t } = useI18n();
 
@@ -38,7 +39,7 @@ export function AccountRouteShell({ children, descriptionKey, hideDescription = 
   if (!allowed) {
     return (
       <Screen>
-        <AccountScreenHeader showBack titleKey={titleKey} />
+        <AccountScreenHeader showBack title={title} titleKey={titleKey} />
         <EmptyState
           actionLabel={t('account.backToAccount')}
           description={t('account.accessDeniedDescription')}
@@ -52,7 +53,7 @@ export function AccountRouteShell({ children, descriptionKey, hideDescription = 
 
   return (
     <Screen bottomBar={isVendor(user) ? <SellerWorkspaceNav active={workspaceTab} /> : undefined}>
-      <AccountScreenHeader showBack subtitleKey={hideDescription ? undefined : descriptionKey} titleKey={titleKey} />
+      <AccountScreenHeader showBack subtitleKey={hideDescription ? undefined : descriptionKey} title={title} titleKey={titleKey} />
       {children}
     </Screen>
   );

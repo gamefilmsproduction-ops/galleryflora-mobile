@@ -6,14 +6,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, layout, shadows, spacing, typography } from '@/src/constants/theme';
 import { useI18n, type TranslationKey } from '@/src/i18n';
 
-export type SellerWorkspaceTab = 'dashboard' | 'products' | 'orders' | 'store' | 'more';
+export type SellerWorkspaceTab = 'dashboard' | 'products' | 'orders' | 'store' | 'chats' | 'more';
 
 const ITEMS: { key: SellerWorkspaceTab; icon: keyof typeof Ionicons.glyphMap; labelKey?: TranslationKey; visibleLabel?: string; accessibilityLabel: string; route: string }[] = [
   { key: 'dashboard', icon: 'grid-outline', visibleLabel: 'Panel', accessibilityLabel: 'Seller dashboard', route: '/account' },
   { key: 'products', icon: 'cube-outline', labelKey: 'account.menu.products', accessibilityLabel: 'Vendor products', route: '/account/products' },
   { key: 'orders', icon: 'receipt-outline', labelKey: 'account.menu.orders', accessibilityLabel: 'Vendor orders', route: '/account/orders' },
   { key: 'store', icon: 'storefront-outline', visibleLabel: 'Store', accessibilityLabel: 'Store profile', route: '/account/store' },
-  { key: 'more', icon: 'ellipsis-horizontal-circle-outline', visibleLabel: 'More', accessibilityLabel: 'More seller options', route: '/account/settings' },
+  { key: 'chats', icon: 'chatbubble-ellipses-outline', visibleLabel: 'Chats', accessibilityLabel: 'Seller chats', route: '/account/chats' },
 ];
 
 export function SellerWorkspaceNav({ active }: { active: SellerWorkspaceTab }) {

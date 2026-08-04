@@ -73,8 +73,7 @@ export default function ChatsScreen() {
   }, [load, token]);
 
   return (
-    <AccountRouteShell descriptionKey="account.ordersReadOnlyDescription" hideDescription titleKey="account.menu.messages">
-      <Text style={styles.heading}>Chats</Text>
+    <AccountRouteShell descriptionKey="account.ordersReadOnlyDescription" hideDescription title="Chats" titleKey="account.menu.messages" workspaceTab="chats">
       <Pressable accessibilityLabel="Refresh chats" accessibilityRole="button" disabled={refreshing || status === 'loading'} onPress={() => void load(1, false)} style={styles.refresh}>
         {refreshing ? <ActivityIndicator color={colors.primary} size="small" /> : <Text style={styles.refreshText}>Refresh</Text>}
       </Pressable>
@@ -88,7 +87,6 @@ export default function ChatsScreen() {
 }
 
 const styles = StyleSheet.create({
-  heading: { ...typography.h2, color: colors.text, marginTop: spacing.lg },
   refresh: { alignItems: 'center', alignSelf: 'flex-end', borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center', minHeight: layout.minTouchTarget, marginTop: spacing.sm, paddingHorizontal: spacing.md },
   refreshText: { ...typography.label, color: colors.primaryDark },
   card: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, marginTop: spacing.sm, padding: spacing.md, ...shadows.card },

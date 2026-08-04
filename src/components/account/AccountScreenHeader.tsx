@@ -7,12 +7,13 @@ import { colors, layout, radius, spacing, typography } from '@/src/constants/the
 import { useI18n, type TranslationKey } from '@/src/i18n';
 
 type AccountScreenHeaderProps = {
+  title?: string;
   titleKey: TranslationKey;
   subtitleKey?: TranslationKey;
   showBack?: boolean;
 };
 
-export function AccountScreenHeader({ titleKey, subtitleKey, showBack = true }: AccountScreenHeaderProps) {
+export function AccountScreenHeader({ title, titleKey, subtitleKey, showBack = true }: AccountScreenHeaderProps) {
   const { t } = useI18n();
   const goToAccount = () => router.replace('/account' as never);
   const goHome = () => router.replace(routes.home as never);
@@ -44,7 +45,7 @@ export function AccountScreenHeader({ titleKey, subtitleKey, showBack = true }: 
           <Text style={styles.homeText}>{t('account.home')}</Text>
         </Pressable>
       </View>
-      <Text style={styles.title}>{t(titleKey)}</Text>
+      <Text style={styles.title}>{title ?? t(titleKey)}</Text>
       {subtitleKey ? <Text style={styles.subtitle}>{t(subtitleKey)}</Text> : null}
     </View>
   );

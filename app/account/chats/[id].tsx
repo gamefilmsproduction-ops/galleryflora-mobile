@@ -125,7 +125,7 @@ export default function ChatDetailScreen() {
   const role = conversation?.counterpart.role === 'vendor' ? 'Vendor' : conversation?.counterpart.role === 'buyer' ? 'Buyer' : '';
 
   return (
-    <AccountRouteShell descriptionKey="account.ordersReadOnlyDescription" hideDescription titleKey="account.menu.messages">
+    <AccountRouteShell descriptionKey="account.ordersReadOnlyDescription" hideDescription title="Chat" titleKey="account.menu.messages" workspaceTab="chats">
       <Pressable accessibilityLabel="Back to chats" accessibilityRole="button" onPress={() => router.replace('/account/chats' as never)} style={styles.backLink}><Text style={styles.backLinkText}>← Back to chats</Text></Pressable>
       <View style={styles.detailHeader}>
         <Text numberOfLines={1} style={styles.heading}>{title}</Text>
