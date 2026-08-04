@@ -274,6 +274,173 @@ final class GFVW_Chat_Repository {
 		return is_array( $message ) ? $message : $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
 	}
 
+	public function find_message_by_nonce( $conversation_id, $sender_user_id, $client_nonce ) {
+		if ( ! $this->ready() || ! $this->positive_id( $conversation_id ) || ! $this->positive_id( $sender_user_id ) || ! is_string( $client_nonce ) || '' === $client_nonce ) {
+			return null;
+		}
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT id,conversation_id,sender_user_id,body,attachment_count,client_nonce,created_at FROM {$this->tables['messages']} WHERE conversation_id=%d AND sender_user_id=%d AND client_nonce=%s LIMIT 1",
+				(int) $conversation_id,
+				(int) $sender_user_id,
+				$client_nonce
+			),
+			ARRAY_A
+		);
+		if ( false === $row ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		return is_array( $row ) ? $this->normalize_message( $row ) : null;
+	}
+
+	public function find_message_with_attachments( $message_id ) {
+		if ( ! $this->ready() || ! $this->positive_id( $message_id ) ) {
+			return null;
+		}
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT id,conversation_id,sender_user_id,body,attachment_count,client_nonce,created_at FROM {$this->tables['messages']} WHERE id=%d LIMIT 1",
+				(int) $message_id
+			),
+			ARRAY_A
+		);
+		if ( false === $row || ! is_array( $row ) ) {
+			return null;
+		}
+		$message = $this->normalize_message( $row );
+		$attachments = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT id,message_id,storage_key,mime_type,byte_size,checksum_sha256,width,height,created_at FROM {$this->tables['attachments']} WHERE message_id=%d ORDER BY id ASC",
+				(int) $message_id
+			),
+			ARRAY_A
+		);
+		if ( ! is_array( $attachments ) ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$message['attachments'] = $attachments;
+		return $message;
+	}
+
+	public function find_attachment_for_user( $conversation_id, $attachment_id, $user_id ) {
+		if ( ! $this->ready() || ! $this->positive_id( $conversation_id ) || ! $this->positive_id( $attachment_id ) || ! $this->positive_id( $user_id ) ) {
+			return null;
+		}
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT a.id,a.message_id,a.storage_key,a.mime_type,a.byte_size,a.checksum_sha256,a.width,a.height,a.created_at,m.conversation_id,m.sender_user_id,c.buyer_user_id,c.vendor_user_id FROM {$this->tables['attachments']} a INNER JOIN {$this->tables['messages']} m ON m.id=a.message_id INNER JOIN {$this->tables['conversations']} c ON c.id=m.conversation_id WHERE a.id=%d AND m.conversation_id=%d AND (c.buyer_user_id=%d OR c.vendor_user_id=%d) LIMIT 1",
+				(int) $attachment_id,
+				(int) $conversation_id,
+				(int) $user_id,
+				(int) $user_id
+			),
+			ARRAY_A
+		);
+		if ( false === $row ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		return is_array( $row ) ? $row : null;
+	}
+
+	public function count_recent_image_messages( $conversation_id, $sender_user_id, $since ) {
+		if ( ! $this->ready() || ! $this->positive_id( $conversation_id ) || ! $this->positive_id( $sender_user_id ) || ! is_string( $since ) ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$count = $this->wpdb->get_var(
+			$this->wpdb->prepare(
+				"SELECT COUNT(*) FROM {$this->tables['messages']} WHERE conversation_id=%d AND sender_user_id=%d AND attachment_count=1 AND created_at>=%s",
+				(int) $conversation_id,
+				(int) $sender_user_id,
+				$since
+			)
+		);
+		return false === $count ? $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 ) : max( 0, (int) $count );
+	}
+
+	public function insert_image_message( $conversation_id, $sender_user_id, $body, $client_nonce, $attachment ) {
+		if ( ! $this->ready() || ! $this->positive_id( $conversation_id ) || ! $this->positive_id( $sender_user_id ) || ! is_string( $client_nonce ) || '' === $client_nonce || ! is_array( $attachment ) ) {
+			return $this->error( 'gfvw_invalid_message', 'The image message is invalid.', 400 );
+		}
+		$started = $this->wpdb->query( 'START TRANSACTION' );
+		if ( false === $started ) {
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$locked = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT id,buyer_user_id,vendor_user_id FROM {$this->tables['conversations']} WHERE id=%d FOR UPDATE", (int) $conversation_id ),
+			ARRAY_A
+		);
+		if ( ! is_array( $locked ) || ! in_array( (int) $sender_user_id, array( (int) $locked['buyer_user_id'], (int) $locked['vendor_user_id'] ), true ) ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return $this->error( 'gfvw_chat_not_found', 'Chat conversation was not found.', 404 );
+		}
+		$existing = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT id,conversation_id,sender_user_id,body,attachment_count,client_nonce,created_at FROM {$this->tables['messages']} WHERE conversation_id=%d AND sender_user_id=%d AND client_nonce=%s LIMIT 1", (int) $conversation_id, (int) $sender_user_id, $client_nonce ),
+			ARRAY_A
+		);
+		if ( is_array( $existing ) ) {
+			if ( 1 !== (int) $existing['attachment_count'] ) {
+				$this->wpdb->query( 'ROLLBACK' );
+				return $this->error( 'gfvw_nonce_conflict', 'The message nonce is already in use.', 409 );
+			}
+			$this->wpdb->query( 'COMMIT' );
+			$existing_message = $this->find_message_with_attachments( (int) $existing['id'] );
+			if ( ! is_array( $existing_message ) || 1 !== count( $existing_message['attachments'] ) ) {
+				return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+			}
+			$existing_message['_idempotent'] = true;
+			return $existing_message;
+		}
+		$recent = $this->count_recent_image_messages( $conversation_id, $sender_user_id, gmdate( 'Y-m-d H:i:s', time() - 60 ) );
+		if ( is_wp_error( $recent ) || (int) $recent >= 5 ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return is_wp_error( $recent ) ? $recent : $this->error( 'gfvw_chat_rate_limited', 'Image sending is temporarily limited.', 429 );
+		}
+		$now = gmdate( 'Y-m-d H:i:s' );
+		$inserted = $this->wpdb->query(
+			$this->wpdb->prepare(
+				"INSERT INTO {$this->tables['messages']} (conversation_id,sender_user_id,body,attachment_count,client_nonce,created_at) VALUES (%d,%d,%s,1,%s,%s)",
+				(int) $conversation_id,
+				(int) $sender_user_id,
+				(string) $body,
+				$client_nonce,
+				$now
+			)
+		);
+		$message_id = (int) ( $this->wpdb->insert_id ?? 0 );
+		if ( false === $inserted || $message_id < 1 ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$width_sql = isset( $attachment['width'] ) && null !== $attachment['width'] ? '%d' : 'NULL';
+		$height_sql = isset( $attachment['height'] ) && null !== $attachment['height'] ? '%d' : 'NULL';
+		$sql = "INSERT INTO {$this->tables['attachments']} (message_id,storage_key,mime_type,byte_size,checksum_sha256,width,height,created_at) VALUES (%d,%s,%s,%d,%s,{$width_sql},{$height_sql},%s)";
+		$args = array( $message_id, (string) $attachment['storage_key'], (string) $attachment['mime_type'], (int) $attachment['byte_size'], (string) $attachment['checksum_sha256'] );
+		if ( '%d' === $width_sql ) {
+			$args[] = (int) $attachment['width'];
+		}
+		if ( '%d' === $height_sql ) {
+			$args[] = (int) $attachment['height'];
+		}
+		$args[] = $now;
+		$attachment_inserted = $this->wpdb->query( call_user_func_array( array( $this->wpdb, 'prepare' ), array_merge( array( $sql ), $args ) ) );
+		$attachment_id = (int) ( $this->wpdb->insert_id ?? 0 );
+		if ( false === $attachment_inserted || $attachment_id < 1 ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$updated = $this->wpdb->query( $this->wpdb->prepare( "UPDATE {$this->tables['conversations']} SET last_message_id=%d,last_message_at=%s,updated_at=%s WHERE id=%d", $message_id, $now, $now, (int) $conversation_id ) );
+		if ( false === $updated ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		if ( false === $this->wpdb->query( 'COMMIT' ) ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+		}
+		$message = $this->find_message_with_attachments( $message_id );
+		return is_array( $message ) && 1 === count( $message['attachments'] ) ? $message : $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+	}
+
 	public function fetch_messages( $conversation_id, $before_id = 0, $limit = 50 ) {
 		if ( ! $this->ready() || ! $this->positive_id( $conversation_id ) ) {
 			return $this->error( 'gfvw_chat_not_found', 'Chat conversation was not found.', 404 );
@@ -295,7 +462,19 @@ final class GFVW_Chat_Repository {
 		}
 		$messages = array();
 		foreach ( array_reverse( $rows ) as $row ) {
-			$messages[] = $this->normalize_message( $row );
+			$message = $this->normalize_message( $row );
+			$attachments = $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT id,message_id,storage_key,mime_type,byte_size,checksum_sha256,width,height,created_at FROM {$this->tables['attachments']} WHERE message_id=%d ORDER BY id ASC",
+					(int) $message['id']
+				),
+				ARRAY_A
+			);
+			if ( ! is_array( $attachments ) ) {
+				return $this->error( 'gfvw_chat_unavailable', 'Chat data is unavailable.', 503 );
+			}
+			$message['attachments'] = $attachments;
+			$messages[] = $message;
 		}
 		return array(
 			'items' => $messages,

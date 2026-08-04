@@ -9,6 +9,7 @@ final class GFVW_REST_Controller {
 	private static $product_service;
 	private static $account_service;
 	private static $chat_service;
+	private static $attachment_stream;
 
 	public static function register_routes() {
 		register_rest_route(
@@ -166,6 +167,27 @@ final class GFVW_REST_Controller {
 		);
 	}
 
+	public static function register_attachment_routes() {
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/chats/(?P<id>[0-9]+)/image-messages',
+			array(
+				'methods' => \WP_REST_Server::CREATABLE,
+				'callback' => array( __CLASS__, 'send_chat_image_message' ),
+				'permission_callback' => array( __CLASS__, 'chat_permission' ),
+			)
+		);
+		register_rest_route(
+			'galleryflora/v1',
+			'/account/chats/(?P<id>[0-9]+)/attachments/(?P<attachment_id>[0-9]+)',
+			array(
+				'methods' => \WP_REST_Server::READABLE,
+				'callback' => array( __CLASS__, 'download_chat_attachment' ),
+				'permission_callback' => array( __CLASS__, 'chat_permission' ),
+			)
+		);
+	}
+
 	public static function add_private_headers( $response, $server, $request ) {
 		if ( 0 === strpos( $request->get_route(), '/galleryflora/v1/vendor/' ) || 0 === strpos( $request->get_route(), '/galleryflora/v1/account/' ) ) {
 			$response->header( 'Cache-Control', 'private, no-store' );
@@ -292,6 +314,79 @@ final class GFVW_REST_Controller {
 		$user = wp_get_current_user();
 		$result = self::chat_service()->mark_conversation_read( absint( $request['id'] ), (int) $user->ID, $body['last_read_message_id'] );
 		return self::chat_response( $result );
+	}
+
+	public static function send_chat_image_message( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$authorization = self::chat_service()->authorize_conversation_access( absint( $request['id'] ), (int) $user->ID );
+		if ( is_wp_error( $authorization ) ) {
+			return $authorization;
+		}
+		$files = method_exists( $request, 'get_file_params' ) ? $request->get_file_params() : array();
+		if ( ! is_array( $files ) || 1 !== count( $files ) || ! isset( $files['image'] ) || ! is_array( $files['image'] ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_image', 'An image upload is required.', 400 );
+		}
+		$params = method_exists( $request, 'get_params' ) ? $request->get_params() : array();
+		$params = is_array( $params ) ? $params : array();
+		$unsupported = array_diff( array_keys( $params ), array( 'id', 'text', 'client_nonce' ) );
+		if ( $unsupported || ! array_key_exists( 'client_nonce', $params ) || ! is_string( $params['client_nonce'] ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_message', 'The image message is invalid.', 400 );
+		}
+		$caption = array_key_exists( 'text', $params ) ? $params['text'] : '';
+		if ( ! is_string( $caption ) ) {
+			return GFVW_Response_Normalizer::error( 'gfvw_invalid_message', 'The image message is invalid.', 400 );
+		}
+		$result = self::chat_service()->send_image_message( absint( $request['id'] ), (int) $user->ID, $files['image'], $caption, $params['client_nonce'] );
+		return self::chat_response( $result );
+	}
+
+	public static function download_chat_attachment( \WP_REST_Request $request ) {
+		$user = wp_get_current_user();
+		$result = self::chat_service()->get_attachment_for_user( absint( $request['id'] ), absint( $request['attachment_id'] ), (int) $user->ID );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		self::$attachment_stream = $result;
+		return new \WP_REST_Response( null, 200 );
+	}
+
+	public static function serve_private_attachment( $served, $result, $request, $server ) {
+		if ( ! is_array( self::$attachment_stream ) || ! is_object( $request ) || false === strpos( (string) $request->get_route(), '/account/chats/' ) ) {
+			return $served;
+		}
+		$stream = self::$attachment_stream;
+		self::$attachment_stream = null;
+		if ( ! isset( $stream['file_path'], $stream['mime_type'], $stream['byte_size'] ) || ! is_file( $stream['file_path'] ) || ! is_readable( $stream['file_path'] ) ) {
+			return self::stream_error( 404 );
+		}
+		$size = @filesize( $stream['file_path'] );
+		if ( false === $size || (int) $size !== (int) $stream['byte_size'] ) {
+			return self::stream_error( 404 );
+		}
+		if ( function_exists( 'nocache_headers' ) ) {
+			nocache_headers();
+		}
+		if ( function_exists( 'status_header' ) ) {
+			status_header( 200 );
+		}
+		header( 'Content-Type: ' . sanitize_text_field( $stream['mime_type'] ) );
+		header( 'Content-Length: ' . (int) $size );
+		header( 'Content-Disposition: inline; filename="galleryflora-chat-' . (int) $stream['attachment_id'] . '.bin"' );
+		header( 'Cache-Control: private, no-store' );
+		header( 'Pragma: no-cache' );
+		header( 'X-Content-Type-Options: nosniff' );
+		@readfile( $stream['file_path'] );
+		return true;
+	}
+
+	private static function stream_error( $status ) {
+		if ( function_exists( 'status_header' ) ) {
+			status_header( (int) $status );
+		}
+		header( 'Content-Type: application/json; charset=UTF-8' );
+		header( 'Cache-Control: private, no-store' );
+		echo function_exists( 'wp_json_encode' ) ? wp_json_encode( array( 'code' => 'gfvw_chat_not_found', 'message' => 'Chat attachment was not found.', 'data' => array( 'status' => (int) $status ) ) ) : '{}';
+		return true;
 	}
 
 	private static function chat_response( $result ) {

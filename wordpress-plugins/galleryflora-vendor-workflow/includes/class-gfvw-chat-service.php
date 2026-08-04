@@ -13,10 +13,12 @@ defined( 'ABSPATH' ) || exit;
 final class GFVW_Chat_Service {
 	private $repository;
 	private $order_service;
+	private $attachment_service;
 
-	public function __construct( $repository = null, $order_service = null ) {
+	public function __construct( $repository = null, $order_service = null, $attachment_service = null ) {
 		$this->repository = is_object( $repository ) ? $repository : new GFVW_Chat_Repository();
 		$this->order_service = is_object( $order_service ) ? $order_service : new GFVW_Order_Service();
+		$this->attachment_service = is_object( $attachment_service ) ? $attachment_service : new GFVW_Chat_Attachment_Service();
 	}
 
 	/**
@@ -166,6 +168,61 @@ final class GFVW_Chat_Service {
 			return $this->map_repository_error( $message );
 		}
 		return $this->normalize_message_for_user( $message, $authenticated_user_id );
+	}
+
+	public function send_image_message( $conversation_id, $authenticated_user_id, $file, $caption, $client_nonce ) {
+		$authorized = $this->authorize_conversation( $conversation_id, $authenticated_user_id );
+		if ( is_wp_error( $authorized ) ) {
+			return $authorized;
+		}
+		if ( ! is_string( $client_nonce ) || '' === trim( $client_nonce ) || $this->text_length( trim( $client_nonce ) ) > 64 ) {
+			return $this->error( 'gfvw_invalid_message', 'The image message is invalid.', 400 );
+		}
+		$client_nonce = trim( $client_nonce );
+		$caption = is_string( $caption ) ? $this->plain_text( $caption ) : '';
+		if ( $this->text_length( $caption ) > 4000 ) {
+			return $this->error( 'gfvw_invalid_message', 'The caption is too long.', 400 );
+		}
+		$existing = $this->repository->find_message_by_nonce( $authorized['conversation']['id'], (int) $authenticated_user_id, $client_nonce );
+		if ( is_wp_error( $existing ) ) {
+			return $this->map_repository_error( $existing );
+		}
+		if ( is_array( $existing ) ) {
+			if ( 1 !== (int) $existing['attachment_count'] ) {
+				return $this->error( 'gfvw_nonce_conflict', 'The message nonce is already in use.', 409 );
+			}
+			$existing_message = $this->repository->find_message_with_attachments( $existing['id'] );
+			return is_array( $existing_message ) && 1 === count( $existing_message['attachments'] ) ? $this->normalize_message_for_user( $existing_message, $authenticated_user_id ) : $this->unavailable();
+		}
+		$recent = $this->repository->count_recent_image_messages( $authorized['conversation']['id'], (int) $authenticated_user_id, gmdate( 'Y-m-d H:i:s', time() - 60 ) );
+		if ( is_wp_error( $recent ) ) {
+			return $this->map_repository_error( $recent );
+		}
+		if ( (int) $recent >= 5 ) {
+			return $this->error( 'gfvw_chat_rate_limited', 'Image sending is temporarily limited.', 429 );
+		}
+		$stored = $this->attachment_service->store_normalized_image( $file );
+		if ( is_wp_error( $stored ) ) {
+			return $this->map_repository_error( $stored );
+		}
+		$message = $this->repository->insert_image_message( $authorized['conversation']['id'], (int) $authenticated_user_id, $caption, $client_nonce, $stored );
+		if ( is_wp_error( $message ) ) {
+			$this->attachment_service->delete_stored_file( $stored );
+			return $this->map_repository_error( $message );
+		}
+		if ( ! empty( $message['_idempotent'] ) ) {
+			$this->attachment_service->delete_stored_file( $stored );
+			unset( $message['_idempotent'] );
+		}
+		return $this->normalize_message_for_user( $message, $authenticated_user_id );
+	}
+
+	public function get_attachment_for_user( $conversation_id, $attachment_id, $authenticated_user_id ) {
+		$authorized = $this->authorize_conversation( $conversation_id, $authenticated_user_id );
+		if ( is_wp_error( $authorized ) ) {
+			return $authorized;
+		}
+		return $this->attachment_service->get_private_attachment( $this->repository, $authorized['conversation']['id'], $attachment_id, (int) $authenticated_user_id );
 	}
 
 	public function fetch_conversation_messages( $conversation_id, $authenticated_user_id, $before_id = 0, $per_page = 30 ) {
@@ -322,11 +379,27 @@ final class GFVW_Chat_Service {
 	}
 
 	private function normalize_message_for_user( $message, $authenticated_user_id ) {
+		$attachments = array();
+		if ( ! empty( $message['attachments'] ) && is_array( $message['attachments'] ) ) {
+			foreach ( $message['attachments'] as $attachment ) {
+				if ( ! is_array( $attachment ) ) {
+					continue;
+				}
+				$attachments[] = array(
+					'id' => (int) ( $attachment['id'] ?? 0 ),
+					'mime_type' => sanitize_text_field( (string) ( $attachment['mime_type'] ?? '' ) ),
+					'byte_size' => (int) ( $attachment['byte_size'] ?? 0 ),
+					'width' => isset( $attachment['width'] ) ? (int) $attachment['width'] : null,
+					'height' => isset( $attachment['height'] ) ? (int) $attachment['height'] : null,
+				);
+			}
+		}
 		return array(
 			'id' => (int) $message['id'],
 			'body' => (string) $message['body'],
 			'is_mine' => (int) $message['sender_user_id'] === (int) $authenticated_user_id,
-			'attachment_count' => 0,
+			'attachment_count' => (int) ( $message['attachment_count'] ?? count( $attachments ) ),
+			'attachments' => $attachments,
 			'created_at' => $message['created_at'] ?? null,
 		);
 	}
@@ -390,7 +463,7 @@ final class GFVW_Chat_Service {
 			return $error;
 		}
 		$code = $error->get_error_code();
-		if ( in_array( $code, array( 'gfvw_chat_not_found', 'gfvw_invalid_message', 'gfvw_message_too_long', 'gfvw_chat_rate_limited' ), true ) ) {
+		if ( in_array( $code, array( 'gfvw_chat_not_found', 'gfvw_invalid_message', 'gfvw_message_too_long', 'gfvw_chat_rate_limited', 'gfvw_nonce_conflict', 'gfvw_invalid_image', 'gfvw_image_too_large', 'gfvw_image_dimensions_invalid', 'gfvw_unsupported_image_type' ), true ) ) {
 			return $error;
 		}
 		return $this->unavailable();

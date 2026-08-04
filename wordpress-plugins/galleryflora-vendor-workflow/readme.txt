@@ -2,12 +2,13 @@
 Contributors: galleryflora
 Requires at least: 6.4
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPLv2 or later
 
 == Description ==
 Provides protected, vendor-scoped GalleryFlora fulfillment state and product availability for Dokan vendors.
 It also provides private, ownership-scoped WooCommerce customer account data for authenticated buyers.
+It supports one normalized private JPEG, PNG or WebP image per authenticated order-chat message.
 
 The plugin does not change WooCommerce order status, create customer-visible notes, send emails,
 or store credentials. It requires the authenticated WordPress REST user and fails closed when
@@ -28,6 +29,8 @@ WooCommerce or the required Dokan ownership helpers are unavailable.
 * GET /wp-json/galleryflora/v1/account/chats/{id}/messages
 * POST /wp-json/galleryflora/v1/account/chats/{id}/messages
 * POST /wp-json/galleryflora/v1/account/chats/{id}/read
+* POST /wp-json/galleryflora/v1/account/chats/{id}/image-messages
+* GET /wp-json/galleryflora/v1/account/chats/{id}/attachments/{attachment_id}
 
 Only the four sequential fulfillment actions are accepted: accept, start_preparing, mark_ready,
 and hand_to_delivery.
