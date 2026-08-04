@@ -11,6 +11,7 @@ import { Screen } from '@/src/components/Screen';
 import { AccountHeader } from '@/src/components/account/AccountHeader';
 import { AccountScreenHeader } from '@/src/components/account/AccountScreenHeader';
 import { ProductAvailabilitySwitch } from '@/src/components/account/ProductAvailabilitySwitch';
+import { OrderChatAction } from '@/src/components/account/OrderChatAction';
 import { SellerWorkspaceNav } from '@/src/components/account/SellerWorkspaceNav';
 import { FulfillmentStatus } from '@/src/components/account/FulfillmentStatus';
 import { colors, layout, radius, shadows, spacing, typography } from '@/src/constants/theme';
@@ -95,6 +96,7 @@ function VendorOrderCard({ item, dateFallback }: { item: VendorOrderSummary; dat
           {itemCount ? <Text style={styles.orderMetaText}>{itemCount} {itemCount === 1 ? 'item' : 'items'}</Text> : null}
           {formatMoney(item.total, item.currency) ? <Text style={styles.orderTotal}>{formatMoney(item.total, item.currency)}</Text> : null}
         </View>
+        <OrderChatAction audience="buyer" orderId={item.id} orderNumber={item.number} />
       </View>
     </View>
   );

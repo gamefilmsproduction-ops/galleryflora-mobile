@@ -5,6 +5,7 @@ import type { VendorApiError, VendorOrderSummary, VendorTransitionAction } from 
 import { AccountRouteShell } from '@/src/components/account/AccountRouteShell';
 import { BuyerOrdersScreen } from '@/src/components/account/BuyerOrdersScreen';
 import { FulfillmentStatus } from '@/src/components/account/FulfillmentStatus';
+import { OrderChatAction } from '@/src/components/account/OrderChatAction';
 import { EmptyState } from '@/src/components/EmptyState';
 import { colors, layout, radius, shadows, spacing, typography } from '@/src/constants/theme';
 import { useVendorOrders } from '@/src/hooks/useVendorOrders';
@@ -75,6 +76,7 @@ function VendorOrderRow({ error, item, onAction, pending, t }: VendorOrderRowPro
           <Text style={styles.actionText}>{pending ? 'Updating…' : ACTION_LABELS[item.allowedNextAction]}</Text>
         </Pressable>
       ) : null}
+      <OrderChatAction audience="buyer" orderId={item.id} orderNumber={item.number} />
       {error ? <Text style={styles.rowError}>{transitionErrorLabel(error, t)}</Text> : null}
     </View>
   );
