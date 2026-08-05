@@ -11,6 +11,7 @@ const archiveFiles = [
   ['galleryflora-vendor-workflow/galleryflora-vendor-workflow.php', 'galleryflora-vendor-workflow.php'],
   ['galleryflora-vendor-workflow/readme.txt', 'readme.txt'],
   ['galleryflora-vendor-workflow/includes/class-gfvw-account-service.php', 'includes/class-gfvw-account-service.php'],
+  ['galleryflora-vendor-workflow/includes/class-gfvw-chat-attachment-service.php', 'includes/class-gfvw-chat-attachment-service.php'],
   ['galleryflora-vendor-workflow/includes/class-gfvw-chat-repository.php', 'includes/class-gfvw-chat-repository.php'],
   ['galleryflora-vendor-workflow/includes/class-gfvw-chat-schema.php', 'includes/class-gfvw-chat-schema.php'],
   ['galleryflora-vendor-workflow/includes/class-gfvw-chat-service.php', 'includes/class-gfvw-chat-service.php'],
@@ -19,7 +20,7 @@ const archiveFiles = [
   ['galleryflora-vendor-workflow/includes/class-gfvw-response-normalizer.php', 'includes/class-gfvw-response-normalizer.php'],
   ['galleryflora-vendor-workflow/includes/class-gfvw-rest-controller.php', 'includes/class-gfvw-rest-controller.php'],
 ];
-const requiredVersion = '1.5.0';
+const requiredVersion = '1.6.0';
 const requiredSchemaVersion = '1';
 
 function fail(message) {
@@ -150,7 +151,7 @@ function verifyArchive(archive, sourceEntries) {
   const entries = readEntries(archive);
   const names = entries.map((entry) => entry.name);
   if (entries.length !== archiveFiles.length) fail(`archive entry count is ${entries.length}, expected ${archiveFiles.length}`);
-  if (entries.filter((entry) => entry.name.toLowerCase().endsWith('.php')).length !== 9) fail('archive PHP entry count is not 9');
+  if (entries.filter((entry) => entry.name.toLowerCase().endsWith('.php')).length !== 10) fail('archive PHP entry count is not 10');
   if (names.some((name) => name.includes('\\') || name.startsWith('/') || /^[A-Za-z]:/.test(name) || name.split('/').includes('..'))) fail('archive contains an unsafe entry path');
   if (names.some((name) => name.includes('/tests/') || name.includes('/docs/') || name.includes('/dist/'))) fail('archive contains excluded files');
   const extracted = fs.mkdtempSync(path.join(os.tmpdir(), 'galleryflora-plugin-verify-'));
