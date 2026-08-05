@@ -1,5 +1,13 @@
 export type ChatRole = 'buyer' | 'vendor';
 
+export type ChatAttachment = {
+  id: number;
+  mime_type: 'image/jpeg' | 'image/png' | 'image/webp';
+  byte_size: number;
+  width: number | null;
+  height: number | null;
+};
+
 export type ChatConversation = {
   id: number;
   order: { id: number; number: string; status: string; status_label: string };
@@ -15,7 +23,26 @@ export type ChatMessage = {
   body: string;
   is_mine: boolean;
   attachment_count: number;
+  attachments: ChatAttachment[];
   created_at: string | null;
+};
+
+export type ChatImageCandidate = {
+  uri: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  fileSize?: number;
+  width?: number;
+  height?: number;
+  file?: File;
+};
+
+export type ChatImageUpload = {
+  uri: string;
+  mimeType: ChatAttachment['mime_type'];
+  fileName: string;
+  byteSize: number;
+  file?: File;
 };
 
 export type ChatConversationPage = { items: ChatConversation[]; page: number; per_page: number; total: number; total_pages: number };
@@ -88,11 +115,38 @@ function normalizeConversation(value: unknown): ChatConversation {
   };
 }
 
+const CHAT_IMAGE_TYPES = new Set<ChatAttachment['mime_type']>(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_CHAT_IMAGE_DIMENSION = 4096;
+const MAX_CHAT_IMAGE_PIXELS = 4096 * 4096;
+
+function chatImageType(value: unknown): ChatAttachment['mime_type'] | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.toLowerCase() === 'image/jpg' ? 'image/jpeg' : value.toLowerCase();
+  return CHAT_IMAGE_TYPES.has(normalized as ChatAttachment['mime_type']) ? normalized as ChatAttachment['mime_type'] : null;
+}
+
+function normalizeAttachment(value: unknown): ChatAttachment {
+  const raw = record(value);
+  const id = integer(raw.id);
+  const mimeType = chatImageType(raw.mime_type);
+  const byteSize = integer(raw.byte_size);
+  const width = raw.width === null ? null : integer(raw.width);
+  const height = raw.height === null ? null : integer(raw.height);
+  if (id < 1 || !mimeType || byteSize < 1 || (width !== null && width < 1) || (height !== null && height < 1)) {
+    throw new ChatApiError(502, 'invalid_chat_response');
+  }
+  return { byte_size: byteSize, height, id, mime_type: mimeType, width };
+}
+
 function normalizeMessage(value: unknown): ChatMessage {
   const raw = record(value);
   const id = integer(raw.id);
   if (id < 1 || typeof raw.body !== 'string') throw new ChatApiError(502, 'invalid_chat_response');
-  return { attachment_count: Math.max(0, integer(raw.attachment_count)), body: raw.body, created_at: typeof raw.created_at === 'string' ? raw.created_at : null, id, is_mine: raw.is_mine === true };
+  const attachments = Array.isArray(raw.attachments) ? raw.attachments.map(normalizeAttachment) : [];
+  const attachmentCount = Math.max(0, integer(raw.attachment_count));
+  if (attachmentCount !== attachments.length) throw new ChatApiError(502, 'invalid_chat_response');
+  return { attachment_count: attachmentCount, attachments, body: raw.body, created_at: typeof raw.created_at === 'string' ? raw.created_at : null, id, is_mine: raw.is_mine === true };
 }
 
 async function request(token: string | null, path: string, init: RequestInit = {}): Promise<unknown> {
@@ -122,9 +176,48 @@ export function chatErrorMessage(error: unknown): string {
   if (error.status === 401 || error.code === 'gfvw_auth_required') return 'Your session has expired. Please sign in again.';
   if (error.status === 404 || error.code === 'gfvw_chat_not_found') return 'This chat is unavailable.';
   if (error.status === 429 || error.code === 'gfvw_chat_rate_limited') return 'Too many messages were sent. Please wait and try again.';
+  if (error.status === 413 || error.code === 'gfvw_image_too_large') return 'Choose an image no larger than 5 MB.';
+  if (error.code === 'gfvw_unsupported_image_type') return 'Choose a JPEG, PNG, or WebP image.';
+  if (error.code === 'gfvw_image_dimensions_invalid') return 'Choose an image no larger than 4096 by 4096 pixels.';
+  if (error.code === 'gfvw_invalid_image') return 'The selected image could not be uploaded.';
+  if (error.status === 409 || error.code === 'gfvw_nonce_conflict') return 'This image could not be sent safely. Choose it again to start a new upload.';
   if (error.status === 503 || error.code === 'gfvw_chat_unavailable') return 'Chat is temporarily unavailable.';
   if (error.code === 'network' || error.status === 502) return 'Connection problem. Please try again.';
   return 'The chat request could not be completed.';
+}
+
+function inferredImageType(candidate: ChatImageCandidate): ChatAttachment['mime_type'] | null {
+  const declared = candidate.mimeType ?? candidate.file?.type;
+  if (declared) return chatImageType(declared);
+  const path = (candidate.fileName || candidate.uri).split(/[?#]/, 1)[0].toLowerCase();
+  if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return 'image/jpeg';
+  if (path.endsWith('.png')) return 'image/png';
+  if (path.endsWith('.webp')) return 'image/webp';
+  return null;
+}
+
+export async function prepareChatImage(candidate: ChatImageCandidate): Promise<ChatImageUpload> {
+  const uri = typeof candidate.uri === 'string' ? candidate.uri.trim() : '';
+  if (!uri) throw new ChatApiError(400, 'gfvw_invalid_image');
+  const mimeType = inferredImageType(candidate);
+  if (!mimeType) throw new ChatApiError(400, 'gfvw_unsupported_image_type');
+  if ((candidate.width ?? 0) > MAX_CHAT_IMAGE_DIMENSION || (candidate.height ?? 0) > MAX_CHAT_IMAGE_DIMENSION || (candidate.width ?? 0) * (candidate.height ?? 0) > MAX_CHAT_IMAGE_PIXELS) {
+    throw new ChatApiError(400, 'gfvw_image_dimensions_invalid');
+  }
+  let byteSize = candidate.file?.size ?? candidate.fileSize ?? 0;
+  if (!Number.isFinite(byteSize) || byteSize < 1) {
+    try { byteSize = (await fetch(uri).then((response) => response.blob())).size; } catch { throw new ChatApiError(400, 'gfvw_invalid_image'); }
+  }
+  if (byteSize < 1) throw new ChatApiError(400, 'gfvw_invalid_image');
+  if (byteSize > MAX_CHAT_IMAGE_BYTES) throw new ChatApiError(413, 'gfvw_image_too_large');
+  const extension = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+  return { byteSize, file: candidate.file, fileName: `galleryflora-chat-image.${extension}`, mimeType, uri };
+}
+
+export function privateChatAttachmentUrl(conversationId: number, attachmentId: number): string {
+  requirePositive(conversationId, 'conversation_id');
+  requirePositive(attachmentId, 'attachment_id');
+  return `/api/galleryflora/account/chats/${conversationId}/attachments/${attachmentId}`;
 }
 
 export async function openOrderChat(token: string | null, orderId: number): Promise<ChatConversation> {
@@ -156,6 +249,25 @@ export async function sendMessage(token: string | null, conversationId: number, 
   const nonce = clientNonce.trim();
   if (!nonce || nonce.length > 64) throw new ChatApiError(400, 'gfvw_invalid_message');
   return normalizeMessage(await request(token, `/chats/${conversationId}/messages`, { body: JSON.stringify({ text: value, client_nonce: nonce }), headers: { 'Content-Type': 'application/json' }, method: 'POST' }));
+}
+
+export async function sendImageMessage(token: string | null, conversationId: number, image: ChatImageUpload, caption = '', clientNonce = createClientNonce()): Promise<ChatMessage> {
+  requirePositive(conversationId, 'conversation_id');
+  if (!image.uri || !CHAT_IMAGE_TYPES.has(image.mimeType) || image.byteSize < 1 || image.byteSize > MAX_CHAT_IMAGE_BYTES || caption.length > 4000) {
+    throw new ChatApiError(400, 'gfvw_invalid_image');
+  }
+  const nonce = clientNonce.trim();
+  if (!nonce || nonce.length > 64) throw new ChatApiError(400, 'gfvw_invalid_message');
+  const form = new FormData();
+  if (image.file) {
+    form.append('image', image.file, image.fileName);
+  } else {
+    const nativeFile = { name: image.fileName, type: image.mimeType, uri: image.uri } as unknown as Blob;
+    form.append('image', nativeFile);
+  }
+  form.append('client_nonce', nonce);
+  if (caption) form.append('text', caption);
+  return normalizeMessage(await request(token, `/chats/${conversationId}/image-messages`, { body: form, method: 'POST' }));
 }
 
 export async function markChatRead(token: string | null, conversationId: number, lastReadMessageId: number): Promise<ChatReadResult> {
