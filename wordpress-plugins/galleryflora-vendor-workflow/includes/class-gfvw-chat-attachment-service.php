@@ -34,8 +34,9 @@ final class GFVW_Chat_Attachment_Service {
 		if ( ! $this->make_directory( $directory ) ) {
 			return $this->error( 'gfvw_chat_unavailable', 'Chat storage is unavailable.', 503 );
 		}
-		$temporary = $directory . DIRECTORY_SEPARATOR . '.tmp-' . $key;
 		$extension = $this->extension_for_mime( $validated['mime_type'] );
+		$temporary = $directory . DIRECTORY_SEPARATOR . '.tmp-' . $key . '.' . $extension;
+		$normalized_path = $temporary;
 		$storage_key = $partition . '/' . $key . '.' . $extension;
 		$final_path = $directory . DIRECTORY_SEPARATOR . $key . '.' . $extension;
 		try {
@@ -50,10 +51,15 @@ final class GFVW_Chat_Attachment_Service {
 				$editor->set_quality( 88 );
 			}
 			$saved = $editor->save( $temporary, $validated['mime_type'] );
-			if ( is_wp_error( $saved ) || ! is_array( $saved ) || ! file_exists( $temporary ) ) {
+			$saved_path = is_array( $saved ) && isset( $saved['path'] ) && is_string( $saved['path'] ) ? $saved['path'] : '';
+			if ( '' !== $saved_path && $this->path_inside( $saved_path, $directory ) ) {
+				$normalized_path = $saved_path;
+			}
+			if ( is_wp_error( $saved ) || ! is_array( $saved ) || ! isset( $saved['path'], $saved['mime-type'] ) || ! is_string( $saved['path'] ) || (string) $saved['mime-type'] !== $validated['mime_type'] || basename( $saved['path'] ) !== basename( $temporary ) || ! $this->path_inside( $saved['path'], $directory ) || ! file_exists( $saved['path'] ) ) {
 				return $this->error( 'gfvw_invalid_image', 'The image could not be normalized.', 400 );
 			}
-			$normalized = @getimagesize( $temporary );
+			$normalized_path = $saved['path'];
+			$normalized = @getimagesize( $normalized_path );
 			if ( ! is_array( $normalized ) || empty( $normalized[0] ) || empty( $normalized[1] ) || (int) $normalized[0] > self::MAX_WIDTH || (int) $normalized[1] > self::MAX_HEIGHT || (int) $normalized[0] * (int) $normalized[1] > self::MAX_PIXELS ) {
 				return $this->error( 'gfvw_image_dimensions_invalid', 'The image dimensions are invalid.', 400 );
 			}
@@ -61,7 +67,7 @@ final class GFVW_Chat_Attachment_Service {
 			if ( ! in_array( $normalized_mime, array( 'image/jpeg', 'image/png', 'image/webp' ), true ) || $normalized_mime !== $validated['mime_type'] ) {
 				return $this->error( 'gfvw_unsupported_image_type', 'This image type is not supported.', 400 );
 			}
-			if ( ! @rename( $temporary, $final_path ) ) {
+			if ( ! @rename( $normalized_path, $final_path ) ) {
 				return $this->error( 'gfvw_chat_unavailable', 'Chat storage is unavailable.', 503 );
 			}
 			@chmod( $final_path, 0600 );
@@ -83,6 +89,9 @@ final class GFVW_Chat_Attachment_Service {
 		} finally {
 			if ( file_exists( $temporary ) ) {
 				@unlink( $temporary );
+			}
+			if ( $normalized_path !== $temporary && file_exists( $normalized_path ) ) {
+				@unlink( $normalized_path );
 			}
 		}
 	}
